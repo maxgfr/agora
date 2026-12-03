@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { argon2id } from "@noble/hashes/argon2.js";
 import { randomBytes, toHex, utf8 } from "../lib/bytes";
+import { ARGON, argon2Key, newSalt } from "./argon";
 import { blindRequest, newIssuer, signBlinded, unblind, verifyTicket } from "./blind";
 import {
   keyPairFromSeed,
@@ -26,7 +28,7 @@ import {
   unpad,
   VERSION,
 } from "./seal";
-import { lock, newVaultKey, openVault, sealVault, unlock } from "./vault";
+import { lock, newVaultKey, openVault, sealVault, unlock, VAULT_VERSION } from "./vault";
 
 const members = Array.from({ length: 6 }, () => keyPairFromSeed(randomBytes(32)));
 const ring = members.map((m) => m.pub);
@@ -224,31 +226,86 @@ describe("boxes (pqbox sealed boxes, pqbox-max)", () => {
   });
 });
 
-describe("vault (Argon2id + pqbox AEAD)", () => {
-  test("a key derived once seals every save, and the passphrase opens them", async () => {
-    const vk = await newVaultKey("correct horse");
-    for (const text of ["first", "second"]) {
-      const { data, vk: again } = await openVault("correct horse", sealVault(vk, utf8(text)));
-      expect(new TextDecoder().decode(data)).toBe(text);
-      expect(again.key).toEqual(vk.key);
-    }
-    await expect(openVault("wrong", sealVault(vk, utf8("x")))).rejects.toThrow();
+/** Each derivation at pqbox's default costs (64 MiB, 3 passes) takes up to a second or so. */
+const ARGON_TEST_TIMEOUT = 60_000;
+
+describe("vault (pqbox Argon2id + AEAD)", () => {
+  const small = { mCost: 1024, tCost: 2, pCost: 1 };
+
+  test("new locks use pqbox's default Argon2id costs", () => {
+    expect({ ...ARGON }).toEqual({ mCost: 65536, tCost: 3, pCost: 1 });
   });
 
-  test("locks and unlocks; a wrong passphrase fails", async () => {
-    const blob = await lock("correct horse", utf8("secret"));
-    expect(new TextDecoder().decode(await unlock("correct horse", blob))).toBe("secret");
-    await expect(unlock("wrong", blob)).rejects.toThrow();
+  test("pqbox's Argon2id is deterministic, salted, and plain Argon2id", () => {
+    const salt = newSalt();
+    expect(salt.length).toBe(16);
+    const key = argon2Key(utf8("correct horse"), salt, small);
+    expect(key.length).toBe(32);
+    expect(argon2Key(utf8("correct horse"), salt, small)).toEqual(key);
+    expect(toHex(argon2Key(utf8("correct horse"), newSalt(), small))).not.toBe(toHex(key));
+    expect(toHex(argon2Key(utf8("correct horsf"), salt, small))).not.toBe(toHex(key));
+    expect(toHex(argon2Key(utf8("correct horse"), salt, { ...small, tCost: 3 }))).not.toBe(
+      toHex(key),
+    );
+    // The same key as another Argon2id implementation given the same inputs.
+    const other = argon2id(utf8("correct horse"), salt, { t: 2, m: 1024, p: 1, dkLen: 32 });
+    expect(toHex(key)).toBe(toHex(other));
+    expect(() => argon2Key(utf8("x"), new Uint8Array(8), small)).toThrow();
   });
 
-  test("a tampered blob or salt fails", async () => {
-    const vk = await newVaultKey("pw");
-    const blob = sealVault(vk, utf8("secret"));
-    for (const at of [0, 16, 30, blob.length - 1]) {
-      const bad = Uint8Array.from(blob);
-      bad[at] = (bad[at] as number) ^ 1;
-      await expect(openVault("pw", bad)).rejects.toThrow();
-    }
-    await expect(openVault("pw", blob.subarray(0, 20))).rejects.toThrow();
-  });
+  test(
+    "a key derived once seals every save, and the passphrase opens them",
+    async () => {
+      const vk = await newVaultKey("correct horse");
+      for (const text of ["first", "second"]) {
+        const blob = sealVault(vk, utf8(text));
+        expect(blob[0]).toBe(VAULT_VERSION);
+        const { data, vk: again } = await openVault("correct horse", blob);
+        expect(new TextDecoder().decode(data)).toBe(text);
+        expect(again.key).toEqual(vk.key);
+      }
+      await expect(openVault("wrong", sealVault(vk, utf8("x")))).rejects.toThrow();
+    },
+    ARGON_TEST_TIMEOUT,
+  );
+
+  test(
+    "version 0x02 derives with pqbox's default costs, whatever the blob says",
+    async () => {
+      const vk = await newVaultKey("correct horse");
+      expect(vk.key).toEqual(argon2Key(utf8("correct horse"), vk.salt, ARGON));
+    },
+    ARGON_TEST_TIMEOUT,
+  );
+
+  test(
+    "locks and unlocks; a wrong passphrase fails",
+    async () => {
+      const blob = await lock("correct horse", utf8("secret"));
+      expect(new TextDecoder().decode(await unlock("correct horse", blob))).toBe("secret");
+      await expect(unlock("wrong", blob)).rejects.toThrow();
+    },
+    ARGON_TEST_TIMEOUT,
+  );
+
+  test(
+    "tampered data or salt, an unknown version or a truncated lock fail",
+    async () => {
+      const vk = await newVaultKey("pw");
+      const blob = sealVault(vk, utf8("secret"));
+      // salt, pqbox header, nonce, body, tag
+      for (const at of [1, 17, 30, 50, blob.length - 1]) {
+        const bad = Uint8Array.from(blob);
+        bad[at] = (bad[at] as number) ^ 1;
+        await expect(openVault("pw", bad)).rejects.toThrow();
+      }
+      for (const v of [0, 1, 3, 255]) {
+        const other = Uint8Array.from(blob);
+        other[0] = v;
+        await expect(openVault("pw", other)).rejects.toThrow("not a lock");
+      }
+      await expect(openVault("pw", blob.subarray(0, 40))).rejects.toThrow();
+    },
+    ARGON_TEST_TIMEOUT,
+  );
 });

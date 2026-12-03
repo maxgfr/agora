@@ -18,11 +18,11 @@ boxes) is not read anymore.
 | Member keys, vouches, ring signatures | ristretto255 (RFC 9496), SHA-512 | `@noble/curves`, `@noble/hashes` |
 | Hash to group | `hash_to_ristretto255` (RFC 9380), per-purpose DST | `@noble/curves` |
 | Blind tickets | BLS on BLS12-381, signatures in G1 (48 bytes), keys in G2 (96 bytes) | `@noble/curves` |
-| Device lock key | Argon2id (t = 2, m = 19 MiB, p = 1) | `@noble/hashes` |
+| Device lock key | Argon2id, `passwordDeriveKey` (lock version 0x02: m = 64 MiB, t = 3, p = 1; 16-byte salt) | pqbox |
 | Relay events | Nostr NIP-01 (secp256k1 Schnorr, one throwaway key per event) | `@noble/curves` |
 
-pqbox has no ring signatures, no blind signatures and no Argon2id key derivation (only PHC
-password hashing), so those stay on `@noble`. Nostr imposes secp256k1.
+pqbox has no ring signatures and no blind signatures, so those stay on `@noble`. Nostr imposes
+secp256k1.
 
 pqbox objects (keys, sealed boxes, AEAD ciphertexts) carry pqbox's own 6-byte `PQB` header; agora
 reads `pqbox-max` objects only (pqbox's default suite policy).
@@ -153,6 +153,19 @@ Every device folds the events whose signatures check, deterministically
    a rekey for a larger group is several `key` events with the same `kid`, read together.
    After an exclusion, the first online member publishes a new key boxed to the remaining
    members; members admitted later get the current key in further `key` events.
+
+## Device lock
+
+The profile on the device can be locked with a passphrase:
+
+```
+lock = 0x02 ‖ salt (16) ‖ pqbox.encrypt(key, profile, aad = "agora/v2/vault" ‖ 0x02 ‖ salt)
+key  = pqbox.passwordDeriveKey(NFKC(passphrase), salt, {mCost: 65536, tCost: 3, pCost: 1, length: 32})
+```
+
+The Argon2id costs are constants of the version byte (0x02: pqbox's defaults, 64 MiB, 3 passes,
+1 lane), never read from the stored data, so a tampered lock cannot choose them. Raising them
+means a new version byte. A lock with an unknown version is refused.
 
 ## Codes passed by hand
 

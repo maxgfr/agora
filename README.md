@@ -50,7 +50,7 @@ or the organizer sees who voted what. agora keeps both properties at once:
   boxes with HKDF-SHA-256 + XChaCha20-Poly1305), and events are encrypted with pqbox's AEAD, so
   traffic recorded today stays closed to a future quantum computer.
 - **Installable PWA**, works offline once loaded, English and French, optional **passphrase lock**
-  of the device's keys (Argon2id + pqbox AEAD), strict CSP, Trusted Types, no telemetry.
+  of the device's keys (pqbox: Argon2id + XChaCha20-Poly1305), strict CSP, Trusted Types, no telemetry.
 
 ## How it works, in one paragraph
 

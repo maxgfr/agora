@@ -12,7 +12,7 @@
 | Asking a member | A newcomer types the member's pseudonym, and the form never says whether it exists (a request always reads as sent): the app never shows the member list to non-members (though anyone holding the link could read the admissions and their names). The request is boxed to that member, so other holders of the link see neither who asks nor whom. |
 | The organizer cannot link a ticket to a vote | An entry password is proven with a ring signature over its whole batch: the organizer, who knows whom they gave which password, cannot tell which one was used. A scanned ticket is a blind BLS signature: the organizer never sees the member key it certifies. Either way the admission is published after a random delay. |
 | Excluded members lose access | An exclusion removes the key from future rings and is followed by a new group key boxed to the remaining members only. |
-| Keys at rest | Optional passphrase lock of the profile on the device: Argon2id (`@noble/hashes`, as pqbox has no Argon2id key derivation) then pqbox AEAD (XChaCha20-Poly1305). |
+| Keys at rest | Optional passphrase lock of the profile on the device: pqbox derives a key from the passphrase with Argon2id at pqbox's default costs (64 MiB, 3 passes, 1 lane, run in a worker), then encrypts with pqbox AEAD (XChaCha20-Poly1305). The costs are fixed by the lock's format version (raising them means a new version), never read from the stored data. |
 | The page itself | Strict CSP (`script-src 'self'`, no inline script or style), Trusted Types, frame busting, a service worker that checks the SHA-256 of every cached file. |
 
 ## What it does not protect
