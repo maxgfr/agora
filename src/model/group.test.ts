@@ -1,28 +1,40 @@
 import { describe, expect, test } from "bun:test";
 import { newIssuer, signBlinded, unblind } from "../crypto/blind";
-import { groupKeys, keyId } from "../crypto/seal";
-import { randomBytes, toB64u } from "../lib/bytes";
+import { schnorrSign } from "../crypto/ristretto";
+import { boxKeyPair, groupKeys, keyId, pad } from "../crypto/seal";
+import { randomBytes, toB64u, utf8 } from "../lib/bytes";
 import {
   createAction,
   createAdmit,
   createGenesis,
-  createKeyEvent,
+  createKeyEvents,
   createPassBatch,
   createPledge,
   createPoll,
   createVote,
   type Me,
+  meFromKeys,
   newMe,
   normalizePassword,
   passProof,
   ticketRequest,
   vouchFor,
 } from "./author";
-import { type AgoraEvent, eventId, type Policy, type Poll } from "./events";
+import {
+  type AgoraEvent,
+  DOMAIN,
+  eventId,
+  MAX_KEY_BOXES,
+  type Policy,
+  type Poll,
+  signedMessage,
+} from "./events";
 import { currentRing, fold } from "./group";
 import { Verifier } from "./verify";
 
 const HOUR = 3_600_000;
+
+const recipient = (m: Me) => ({ box: m.card.box, boxKey: m.boxKey });
 
 /** A group in memory: events, verification, fold. */
 function world(policy: Policy, t0 = 1_000_000) {
@@ -129,6 +141,54 @@ describe("admission", () => {
     const bob = newMe("bob");
     w.add(createAdmit(w.g, bob, { vouches: [vouchFor(w.g, w.founder, bob.card)] }, 2_000_000));
     expect((await w.view()).members).toHaveLength(1);
+  });
+});
+
+describe("pqbox box keys", () => {
+  test("an admission whose box key is not the card's, or not a pqbox key, does not count", async () => {
+    const w = world({ vouches: 1, issuers: [] });
+    // The card names one key, the admission publishes another (re-signed, so only that differs).
+    const bob = newMe("bob");
+    const swapped = createAdmit(
+      w.g,
+      bob,
+      { vouches: [vouchFor(w.g, w.founder, bob.card)] },
+      2_000_000,
+    );
+    swapped.boxKey = toB64u(boxKeyPair().pub);
+    swapped.sig = toB64u(
+      schnorrSign(DOMAIN.pop, bob.sign.secret, signedMessage(w.g.groupId, swapped)),
+    );
+    w.add(swapped);
+    // The digest matches, but the bytes are not a pqbox-max KEM key.
+    const junk = meFromKeys(randomBytes(32), {
+      secret: randomBytes(118),
+      pub: Uint8Array.from(boxKeyPair().pub).fill(7, 6),
+    });
+    w.add(createAdmit(w.g, junk, { vouches: [vouchFor(w.g, w.founder, junk.card)] }, 2_000_001));
+    expect((await w.view()).members.map((m) => m.key)).toEqual([w.founder.card.key]);
+    // The same admissions made properly count.
+    const carol = newMe("carol");
+    w.add(createAdmit(w.g, carol, { vouches: [vouchFor(w.g, w.founder, carol.card)] }, 2_000_002));
+    const v = await w.view();
+    expect(v.members.map((m) => m.key)).toEqual([w.founder.card.key, carol.card.key]);
+    expect(v.members[1]?.boxKey).toBe(carol.boxKey);
+  });
+
+  test("a genesis whose box key is not the founder's is not a group", async () => {
+    const g = groupKeys(randomBytes(32));
+    const ada = newMe("ada");
+    const ev = createGenesis(g, ada, {
+      name: "Club",
+      about: "",
+      policy: { vouches: 1, issuers: [] },
+    });
+    ev.boxKey = toB64u(boxKeyPair().pub);
+    ev.sig = toB64u(schnorrSign(DOMAIN.pop, ada.sign.secret, signedMessage(g.groupId, ev)));
+    const events = new Map<string, AgoraEvent>([[eventId(ev), ev]]);
+    const valid = await new Verifier(g.groupId).run(events);
+    expect(valid.size).toBe(0);
+    expect(fold(g, eventId(ev), events, valid, ada).genesis).toBeUndefined();
   });
 });
 
@@ -272,7 +332,7 @@ describe("exclusion and keys", () => {
     expect(v.needsRekey).toBe(true);
     // a rekeys for the remaining members.
     const key = randomBytes(32);
-    c.add(createKeyEvent(c.g, a, key, v.members, 7 * HOUR));
+    for (const ev of createKeyEvents(c.g, a, key, v.members, 7 * HOUR)) c.add(ev);
     v = await c.view(b, 8 * HOUR);
     expect(v.needsRekey).toBe(false);
     expect(v.writeKey).toEqual(key);
@@ -291,7 +351,7 @@ describe("exclusion and keys", () => {
         9 * HOUR,
       ),
     );
-    c.add(createKeyEvent(c.g, x, randomBytes(32), [x.card], 9 * HOUR));
+    for (const ev of createKeyEvents(c.g, x, randomBytes(32), [recipient(x)], 9 * HOUR)) c.add(ev);
     v = await c.view(a, 10 * HOUR);
     expect(v.polls.filter((p) => !p.poll.exclude)).toHaveLength(0);
     expect(v.writeKey).toEqual(key);
@@ -319,16 +379,52 @@ describe("exclusion and keys", () => {
     const [a] = c.people as [Me, Me];
     const key = randomBytes(32);
     const v0 = await c.view();
-    c.add(createKeyEvent(c.g, a, key, v0.members, 2 * HOUR));
+    for (const ev of createKeyEvents(c.g, a, key, v0.members, 2 * HOUR)) c.add(ev);
     const z = newMe("z");
     c.add(createAdmit(c.g, z, { vouches: [vouchFor(c.g, a, z.card)] }, 3 * HOUR));
     let v = await c.view(a, 4 * HOUR);
     expect(v.needsGrant.map((m) => m.key)).toEqual([z.card.key]);
-    c.add(createKeyEvent(c.g, a, key, [z.card], 4 * HOUR));
+    for (const ev of createKeyEvents(c.g, a, key, [recipient(z)], 4 * HOUR)) c.add(ev);
     v = await c.view(z, 5 * HOUR);
     expect(v.needsGrant).toEqual([]);
     expect(v.writeKey).toEqual(key);
   });
+});
+
+test("a rekey for a large group is split into key events every member can read", async () => {
+  const c = await club(MAX_KEY_BOXES + 3);
+  const [a] = c.people as Me[];
+  const v0 = await c.view();
+  const key = randomBytes(32);
+  const events = createKeyEvents(c.g, a as Me, key, v0.members, 2 * HOUR);
+  expect(events.map((e) => e.boxes.length)).toEqual([MAX_KEY_BOXES, 3]);
+  // Each one stays in the 32 KiB padding bucket.
+  for (const ev of events) expect(pad(utf8(JSON.stringify(ev))).length).toBeLessThanOrEqual(32768);
+  for (const ev of events) c.add(ev);
+  // Checked once, folded from every member's seat.
+  const valid = await new Verifier(c.g.groupId).run(c.events);
+  for (const p of c.people) {
+    const v = fold(c.g, c.genesisId, c.events, valid, p, 3 * HOUR);
+    expect(v.writeKey).toEqual(key);
+    expect(v.needsGrant).toEqual([]);
+  }
+}, 30_000);
+
+test("a key box tampered with does not open, and the member is still due the key", async () => {
+  const c = await club(2);
+  const [a, b] = c.people as [Me, Me];
+  const key = randomBytes(32);
+  const [ev] = createKeyEvents(c.g, a, key, (await c.view()).members, 2 * HOUR);
+  if (!ev) throw new Error("no key event");
+  const mine = ev.boxes.find((x) => x.to === b.card.box);
+  if (!mine) throw new Error("no box for b");
+  const raw = Buffer.from(mine.box, "base64url");
+  raw[raw.length - 1] = (raw[raw.length - 1] as number) ^ 1;
+  mine.box = toB64u(raw);
+  ev.sig = toB64u(schnorrSign(DOMAIN.key, a.sign.secret, signedMessage(c.g.groupId, ev)));
+  c.add(ev);
+  expect((await c.view(a, 3 * HOUR)).writeKey).toEqual(key);
+  expect((await c.view(b, 3 * HOUR)).keys.has(keyId(key))).toBe(false);
 });
 
 test("forged ring signatures are rejected", async () => {

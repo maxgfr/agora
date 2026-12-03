@@ -3,9 +3,8 @@
  * seconds) and Argon2id for the device lock (half a second of solid CPU on a phone), both off
  * the page's thread so it stays responsive meanwhile.
  */
-import { argon2id } from "@noble/hashes/argon2.js";
+import { argon2Key } from "./crypto/argon";
 import { ringVerify } from "./crypto/ristretto";
-import { ARGON } from "./crypto/vault";
 
 type Job =
   | {
@@ -27,7 +26,7 @@ scope.onmessage = (e) => {
   const j = e.data;
   if (j.kind === "argon2") {
     try {
-      scope.postMessage({ id: j.id, key: argon2id(j.pass, j.salt, { ...ARGON, dkLen: 32 }) });
+      scope.postMessage({ id: j.id, key: argon2Key(j.pass, j.salt) });
     } catch (err) {
       scope.postMessage({ id: j.id, error: String(err) });
     }

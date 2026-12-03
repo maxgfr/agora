@@ -7,7 +7,8 @@
  * updating), or the unlock. So each job has a deadline: past it the worker is replaced and
  * the job is done here instead. A verdict is cached for good, so it is never guessed.
  */
-import { type Bytes, utf8 } from "../lib/bytes";
+import { passphraseBytes } from "../crypto/argon";
+import type { Bytes } from "../lib/bytes";
 import { inlineRingCheck, type RingCheck, type RingJob } from "../model/verify";
 import { trustedScriptUrl } from "../security";
 import { diag } from "./diag";
@@ -110,7 +111,7 @@ export function workerKdf(
   if (!workerUrl()) return inline;
   return async (pass, salt) => {
     const r = await call(
-      { kind: "argon2", pass: utf8(pass.normalize("NFKC")), salt },
+      { kind: "argon2", pass: passphraseBytes(pass), salt },
       ARGON_TIMEOUT_MS,
       async () => ({ id: -1, key: await inline(pass, salt) }),
     );

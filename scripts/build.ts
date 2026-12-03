@@ -17,8 +17,9 @@ const pkg = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8")) as { 
 
 export const CSP = [
   "default-src 'none'",
-  // No eval, no inline script.
-  "script-src 'self'",
+  // No eval, no inline script. 'wasm-unsafe-eval' lets pqbox compile its WebAssembly module
+  // (it allows WebAssembly compilation only, not eval or new Function).
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   // wss: for relays and trackers.
   "connect-src 'self' wss:",
