@@ -37,7 +37,7 @@ const HEAD_INJECT = [
   `<meta name="color-scheme" content="light dark" />`,
   `<meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)" />`,
   `<meta name="theme-color" content="#141613" media="(prefers-color-scheme: dark)" />`,
-  `<meta name="description" content="End-to-end encrypted polls and collective actions: one real person, one vote, and nobody knows who voted what. No account, no server." />`,
+  `<meta name="description" content="End-to-end encrypted polls and collective actions (pqbox: ML-KEM-1024 + P-384 hybrid post-quantum key exchange, XChaCha20-Poly1305): one real person, one vote, and nobody knows who voted what. No account, no server." />`,
   `<meta name="apple-mobile-web-app-capable" content="yes" />`,
   `<meta name="mobile-web-app-capable" content="yes" />`,
   `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />`,

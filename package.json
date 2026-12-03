@@ -2,7 +2,7 @@
   "name": "agora",
   "version": "0.1.0",
   "private": true,
-  "description": "End-to-end encrypted polls and collective actions: one real person, one vote, and nobody knows who voted what. No account, no server.",
+  "description": "End-to-end encrypted polls and collective actions (pqbox: ML-KEM-1024 + P-384 hybrid post-quantum key exchange): one real person, one vote, and nobody knows who voted what. No account, no server.",
   "license": "MIT",
   "type": "module",
   "scripts": {
