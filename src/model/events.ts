@@ -11,25 +11,37 @@
  *  vote     a choice, ring-signed under the poll's tag (one image per member)
  *  action   a collective action: it is on once `threshold` members pledge
  *  pledge   an anonymous "I'm in" (or a withdrawal) under the action's tag
- *  key      a new group key (or a known one) boxed to members' X25519 keys
+ *  key      a new group key (or a known one) boxed to members' pqbox KEM keys
  *
  * Every signature covers the group id and the canonical JSON of the event
  * without its `sig`, so nothing can be replayed into another group.
  */
-import { sha256 } from "@noble/hashes/sha2.js";
-import { type Bytes, concat, fromB64u, toB64u, toHex, utf8 } from "../lib/bytes";
+import { BOX_KEY_LEN, digest } from "../crypto/seal";
+import { type Bytes, concat, equalBytes, fromB64u, toB64u, toHex, utf8 } from "../lib/bytes";
 
 export const MAX_MEMBERS = 256;
 export const MAX_OPTIONS = 20;
 export const MAX_TEXT = 2000;
 export const MAX_NAME = 64;
+/**
+ * Recipients per key event. A pqbox box of a group key is about 1.8 KB (2.4 KB in JSON): a
+ * rekey for a large group is split into several key events, each under 32 KiB once padded.
+ */
+export const MAX_KEY_BOXES = 12;
+/** Largest request box: the newcomer's card plus the pqbox sealed-box overhead (1,711 bytes). */
+const MAX_REQUEST_BOX = 4096;
 /** How far ahead of a poll's own clock the admissions it relies on may be. */
 export const SKEW_MS = 5 * 60_000;
 
+/**
+ * A member's card, small enough for a QR code. The member's pqbox KEM public key (1,671 bytes)
+ * is too large for one, so the card carries its SHA-256; the key itself is published in the
+ * member's genesis or admission (`boxKey`), checked against the digest.
+ */
 export interface MemberCard {
   /** ristretto255 public key (voting and signing). */
   key: string;
-  /** X25519 public key (to receive group keys). */
+  /** SHA-256 of the member's pqbox KEM public key (where group keys are boxed to). */
   box: string;
   /** A pseudonym; omitted by members admitted with a ticket. */
   name?: string;
@@ -49,6 +61,8 @@ export interface Genesis {
   about: string;
   policy: Policy;
   founder: MemberCard;
+  /** The founder's pqbox KEM public key (its SHA-256 is `founder.box`). */
+  boxKey: string;
   sig: string;
 }
 
@@ -58,14 +72,14 @@ export interface Vouch {
 }
 
 /**
- * A newcomer asks a member to vouch for them. The card is boxed to that member's X25519 key:
+ * A newcomer asks a member to vouch for them. The card is boxed to that member's pqbox KEM key:
  * other holders of the invitation see neither who asks nor whom. `sig` is the newcomer's
  * Schnorr signature (pop domain), checked by the recipient once the box is open.
  */
 export interface RequestEvent {
   t: "request";
   ts: number;
-  /** The recipient's X25519 public key. */
+  /** The recipient's card `box` (the SHA-256 of their pqbox KEM public key). */
   to: string;
   /** boxSeal(to, JSON of {card}) under `requestContext`. */
   box: string;
@@ -104,6 +118,8 @@ export interface Admit {
   t: "admit";
   ts: number;
   member: MemberCard;
+  /** The newcomer's pqbox KEM public key (its SHA-256 is `member.box`). */
+  boxKey: string;
   vouches: Vouch[];
   ticket?: { issuer: string; sig: string };
   /** An entry password: its batch, and a ring signature over the batch's keys. */
@@ -158,7 +174,9 @@ export interface Pledge {
 }
 
 export interface KeyBox {
+  /** The recipient's card `box`. */
   to: string;
+  /** A pqbox sealed box of the key, to the recipient's pqbox KEM public key. */
   box: string;
 }
 
@@ -210,26 +228,40 @@ export function canonical(v: unknown): string {
 
 /** An event's id: 16 bytes of the hash of its canonical form, signature included. */
 export function eventId(ev: AgoraEvent): string {
-  return toHex(sha256(utf8(canonical(ev))).subarray(0, 16));
+  return toHex(digest(utf8(canonical(ev))).subarray(0, 16));
 }
 
 /** What a signature on `ev` covers. */
 export function signedMessage(groupId: Uint8Array, ev: AgoraEvent): Bytes {
   const { sig: _sig, ...body } = ev;
-  return sha256(concat(utf8("agora/v1/event"), groupId, utf8(canonical(body)))) as Bytes;
+  return digest(concat(utf8("agora/v2/event"), groupId, utf8(canonical(body))));
 }
 
 /** What a voucher signs: the newcomer's keys and name, in this group. */
 export function vouchMessage(groupId: Uint8Array, card: MemberCard): Bytes {
-  return sha256(
+  return digest(
     concat(
-      utf8("agora/v1/vouch"),
+      utf8("agora/v2/vouch"),
       groupId,
       fromB64u(card.key),
       fromB64u(card.box),
       utf8(card.name ?? ""),
     ),
-  ) as Bytes;
+  );
+}
+
+/** The card `box` of a pqbox KEM public key: its SHA-256, base64url. */
+export function boxDigest(boxKey: Uint8Array): string {
+  return toB64u(digest(boxKey));
+}
+
+/** Whether `boxKey` (base64url) is the key a card's `box` names. */
+export function matchesCard(card: MemberCard, boxKey: string): boolean {
+  try {
+    return equalBytes(digest(fromB64u(boxKey)), fromB64u(card.box));
+  } catch {
+    return false;
+  }
 }
 
 export const DOMAIN = {
@@ -256,9 +288,7 @@ export function passTag(groupId: Uint8Array, batchId: string): Bytes {
 
 /** What an entry password's ring signature covers: the newcomer it lets in. */
 export function passMessage(groupId: Uint8Array, card: MemberCard): Bytes {
-  return sha256(
-    concat(utf8("agora/v1/pass"), groupId, fromB64u(card.key), fromB64u(card.box)),
-  ) as Bytes;
+  return digest(concat(utf8("agora/v2/pass"), groupId, fromB64u(card.key), fromB64u(card.box)));
 }
 
 export function requestContext(groupId: Uint8Array): Bytes {
@@ -324,6 +354,7 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
     case "genesis": {
       const p = e.policy;
       if (!isText(e.name, MAX_NAME, 1) || !isText(e.about) || !isCard(e.founder)) return null;
+      if (!isBin(e.boxKey, BOX_KEY_LEN)) return null;
       if (!isObj(p) || !isInt(p.vouches, 0, MAX_MEMBERS) || !Array.isArray(p.issuers)) return null;
       if (p.issuers.length > 8 || !p.issuers.every((i) => isBin(i, 96))) return null;
       if (p.vouches === 0 && p.issuers.length === 0) return null;
@@ -331,7 +362,7 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
     }
     case "request":
       if (!isKey(e.to) || !isBin(e.box) || !isBin(e.sig, 64)) return null;
-      if (fromB64u(e.box).length > 1024) return null;
+      if (fromB64u(e.box).length > MAX_REQUEST_BOX) return null;
       return raw as unknown as RequestEvent;
     case "vouch":
       if (!isCard(e.for) || !isKey(e.by) || !isBin(e.sig, 64)) return null;
@@ -339,6 +370,7 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
     case "admit": {
       if (!isCard(e.member) || !Array.isArray(e.vouches) || e.vouches.length > MAX_MEMBERS)
         return null;
+      if (!isBin(e.boxKey, BOX_KEY_LEN)) return null;
       if (!e.vouches.every((v) => isObj(v) && isKey(v.by) && isBin(v.sig, 64))) return null;
       const t = e.ticket;
       if (t !== undefined && !(isObj(t) && isBin(t.issuer, 96) && isBin(t.sig, 48))) return null;
@@ -378,7 +410,7 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
       return raw as unknown as Pledge;
     case "key":
       if (!isKey(e.by) || !isText(e.kid, 16, 16) || !/^[0-9a-f]+$/.test(e.kid)) return null;
-      if (!Array.isArray(e.boxes) || e.boxes.length === 0 || e.boxes.length > MAX_MEMBERS)
+      if (!Array.isArray(e.boxes) || e.boxes.length === 0 || e.boxes.length > MAX_KEY_BOXES)
         return null;
       if (!e.boxes.every((b) => isObj(b) && isKey(b.to) && isBin(b.box))) return null;
       return raw as unknown as KeyEvent;

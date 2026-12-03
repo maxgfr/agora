@@ -3,16 +3,25 @@
  * script and everything it imports statically) must stay under the budget
  * below, gzip. Lazily loaded chunks (QR scanner) and the verification worker
  * are reported but not counted.
+ *
+ * The budget is the app's own (`APP_BUDGET_GZIP`) plus pqbox's WebAssembly
+ * module, which pqbox embeds as base64 and the app needs at once (every event
+ * is opened with it): measured from the installed package, so the app's share
+ * stays held to its budget whatever pqbox weighs.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
-// The curves (ristretto255, BLS12-381, secp256k1 for Nostr) are most of it.
-export const BUDGET_GZIP = 110 * 1024;
+// The curves (ristretto255, BLS12-381, secp256k1 for Nostr) are most of the app's share.
+export const APP_BUDGET_GZIP = 110 * 1024;
 const DIST = resolve(import.meta.dir, "../dist");
+const PQBOX_WASM = resolve(import.meta.dir, "../node_modules/pqbox/dist/generated/wasm-bytes.js");
 
 const gz = (file: string) => gzipSync(readFileSync(file), { level: 9 }).length;
+
+/** pqbox's embedded WebAssembly module, gzip. */
+export const pqboxGzip = (): number => gz(PQBOX_WASM);
 
 /** The entry script plus its static import closure. */
 export function initialScripts(dist: string): string[] {
@@ -50,8 +59,13 @@ if (import.meta.main) {
     const tag = initial.includes(p) ? "initial" : f.endsWith(".js") ? "lazy" : "asset";
     console.log(`${tag.padEnd(8)} ${(gz(p) / 1024).toFixed(1).padStart(6)} KB gz  ${f}`);
   }
-  console.log(`initial JS: ${(total / 1024).toFixed(1)} KB gzip (budget ${BUDGET_GZIP / 1024} KB)`);
-  if (total > BUDGET_GZIP) {
+  const pqbox = pqboxGzip();
+  const budget = APP_BUDGET_GZIP + pqbox;
+  console.log(
+    `initial JS: ${(total / 1024).toFixed(1)} KB gzip (budget ${(budget / 1024).toFixed(1)} KB: ` +
+      `${APP_BUDGET_GZIP / 1024} KB for the app + ${(pqbox / 1024).toFixed(1)} KB of pqbox WebAssembly)`,
+  );
+  if (total > budget) {
     console.error("over budget");
     process.exit(1);
   }

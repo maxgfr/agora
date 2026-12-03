@@ -10,7 +10,22 @@ import {
   schnorrSign,
   schnorrVerify,
 } from "./ristretto";
-import { boxKeyPair, boxOpen, boxSeal, groupKeys, keyId, open, pad, seal, unpad } from "./seal";
+import {
+  BOX_KEY_LEN,
+  boxKeyPair,
+  boxOpen,
+  boxSeal,
+  envelopeKeyId,
+  groupKeys,
+  isBoxKey,
+  keyId,
+  MAX_PLAINTEXT,
+  open,
+  pad,
+  seal,
+  unpad,
+  VERSION,
+} from "./seal";
 import { lock, newVaultKey, openVault, sealVault, unlock } from "./vault";
 
 const members = Array.from({ length: 6 }, () => keyPairFromSeed(randomBytes(32)));
@@ -118,39 +133,98 @@ describe("blind tickets", () => {
   });
 });
 
-describe("seal", () => {
+describe("seal (pqbox AEAD)", () => {
   const g = groupKeys(randomBytes(32));
+  const keys = new Map([[keyId(g.linkKey), g.linkKey]]);
+
+  test("derives distinct group values from the secret, deterministically", () => {
+    const again = groupKeys(g.secret);
+    expect(again).toEqual(g);
+    expect(g.groupId.length).toBe(16);
+    const hexes = [g.groupId, g.topic, g.signalTopic, g.linkKey].map(toHex);
+    expect(new Set(hexes).size).toBe(4);
+    expect(toHex(groupKeys(randomBytes(32)).linkKey)).not.toBe(toHex(g.linkKey));
+  });
 
   test("seals and opens, under the key named in the header", () => {
-    const keys = new Map([[keyId(g.linkKey), g.linkKey]]);
     const sealed = seal(g.linkKey, g.groupId, utf8("hello"));
+    expect(sealed[0]).toBe(VERSION);
+    expect(envelopeKeyId(sealed)).toBe(keyId(g.linkKey));
     expect(new TextDecoder().decode(open(keys, g.groupId, sealed))).toBe("hello");
+    // Two seals of the same plaintext differ (random nonce).
+    expect(toHex(seal(g.linkKey, g.groupId, utf8("hello")))).not.toBe(toHex(sealed));
+  });
+
+  test("refuses a wrong key, another group, or any tampering", () => {
+    const sealed = seal(g.linkKey, g.groupId, utf8("hello"));
     expect(() => open(new Map(), g.groupId, sealed)).toThrow();
+    // A wrong key filed under the right id.
+    expect(() => open(new Map([[keyId(g.linkKey), randomBytes(32)]]), g.groupId, sealed)).toThrow();
     expect(() => open(keys, randomBytes(16), sealed)).toThrow();
-    const bad = Uint8Array.from(sealed);
-    bad[bad.length - 1] = (bad[bad.length - 1] as number) ^ 1;
-    expect(() => open(keys, g.groupId, bad)).toThrow();
+    for (const at of [0, 1, 9, 20, sealed.length - 1]) {
+      const bad = Uint8Array.from(sealed);
+      bad[at] = (bad[at] as number) ^ 1;
+      expect(() => open(keys, g.groupId, bad)).toThrow();
+    }
+    expect(() => open(keys, g.groupId, sealed.subarray(0, 40))).toThrow();
+  });
+
+  test("refuses a plaintext over the limit", () => {
+    expect(() => seal(g.linkKey, g.groupId, new Uint8Array(MAX_PLAINTEXT + 1))).toThrow();
   });
 
   test("pads to power-of-two buckets", () => {
     expect(pad(utf8("x")).length).toBe(256);
     expect(pad(new Uint8Array(300)).length).toBe(512);
     expect(new TextDecoder().decode(unpad(pad(utf8("abc"))))).toBe("abc");
-  });
-
-  test("boxes open only for their recipient and context", () => {
-    const a = boxKeyPair(randomBytes(32));
-    const b = boxKeyPair(randomBytes(32));
-    const box = boxSeal(a.pub, utf8("key"), utf8("ctx"));
-    expect(new TextDecoder().decode(boxOpen(a.secret, box, utf8("ctx")) ?? new Uint8Array())).toBe(
-      "key",
-    );
-    expect(boxOpen(b.secret, box, utf8("ctx"))).toBeNull();
-    expect(boxOpen(a.secret, box, utf8("other"))).toBeNull();
+    const bad = pad(utf8("abc"));
+    bad[bad.length - 1] = 1;
+    expect(() => unpad(bad)).toThrow();
   });
 });
 
-describe("vault", () => {
+describe("boxes (pqbox sealed boxes, pqbox-max)", () => {
+  const a = boxKeyPair();
+  const b = boxKeyPair();
+
+  test("a box key is a pqbox-max KEM public key", () => {
+    expect(a.pub.length).toBe(BOX_KEY_LEN);
+    expect(isBoxKey(a.pub)).toBe(true);
+    expect(isBoxKey(randomBytes(BOX_KEY_LEN))).toBe(false);
+    expect(isBoxKey(a.pub.subarray(1))).toBe(false);
+    expect(toHex(a.pub)).not.toBe(toHex(b.pub));
+  });
+
+  test("round trip for the recipient", () => {
+    const key = randomBytes(32);
+    const box = boxSeal(a.pub, key, utf8("ctx"));
+    expect(boxOpen(a.secret, box, utf8("ctx"))).toEqual(key);
+  });
+
+  test("opens only for its recipient and its context", () => {
+    const box = boxSeal(a.pub, utf8("key"), utf8("ctx"));
+    expect(boxOpen(b.secret, box, utf8("ctx"))).toBeNull();
+    expect(boxOpen(a.secret, box, utf8("other"))).toBeNull();
+    expect(boxOpen(randomBytes(a.secret.length), box, utf8("ctx"))).toBeNull();
+  });
+
+  test("a tampered or truncated box does not open", () => {
+    const box = boxSeal(a.pub, utf8("key"), utf8("ctx"));
+    for (const at of [0, 6, 100, 1700, box.length - 1]) {
+      const bad = Uint8Array.from(box);
+      bad[at] = (bad[at] as number) ^ 1;
+      expect(boxOpen(a.secret, bad, utf8("ctx"))).toBeNull();
+    }
+    expect(boxOpen(a.secret, box.subarray(0, box.length - 1), utf8("ctx"))).toBeNull();
+    expect(boxOpen(a.secret, new Uint8Array(0), utf8("ctx"))).toBeNull();
+  });
+
+  test("boxing to something that is not a pqbox-max key throws", () => {
+    expect(() => boxSeal(randomBytes(32), utf8("key"), utf8("ctx"))).toThrow();
+  });
+});
+
+describe("vault (Argon2id + pqbox AEAD)", () => {
   test("a key derived once seals every save, and the passphrase opens them", async () => {
     const vk = await newVaultKey("correct horse");
     for (const text of ["first", "second"]) {
@@ -165,5 +239,16 @@ describe("vault", () => {
     const blob = await lock("correct horse", utf8("secret"));
     expect(new TextDecoder().decode(await unlock("correct horse", blob))).toBe("secret");
     await expect(unlock("wrong", blob)).rejects.toThrow();
+  });
+
+  test("a tampered blob or salt fails", async () => {
+    const vk = await newVaultKey("pw");
+    const blob = sealVault(vk, utf8("secret"));
+    for (const at of [0, 16, 30, blob.length - 1]) {
+      const bad = Uint8Array.from(blob);
+      bad[at] = (bad[at] as number) ^ 1;
+      await expect(openVault("pw", bad)).rejects.toThrow();
+    }
+    await expect(openVault("pw", blob.subarray(0, 20))).rejects.toThrow();
   });
 });

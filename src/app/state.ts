@@ -28,8 +28,9 @@ import { forgetOwnKeys, iceServers, settings, signalConfig } from "./settings";
 
 export type { GroupTab, Route };
 
+/** Version 2: groups on pqbox (version 1 groups used X25519 boxes and cannot be read anymore). */
 interface Profile {
-  v: 1;
+  v: 2;
   groups: GroupRecord[];
 }
 
@@ -309,7 +310,7 @@ export async function boot(): Promise<void> {
     // What the stored profile is decides, not the flag: a reload between writing the profile
     // and updating the flag must neither show a plain profile as locked nor, worse, read a
     // locked one as empty (and then save that emptiness over it).
-    const plain = blob ? parseProfile(blob) : { v: 1 as const, groups: [] };
+    const plain = blob ? parseProfile(blob) : { v: 2 as const, groups: [] };
     if (!plain) {
       locked.value = true;
       phase.value = "locked";
@@ -341,8 +342,11 @@ export async function unlock(pass: string): Promise<boolean> {
 /** The profile, if `blob` is a plain one (null: locked, or not a profile at all). */
 function parseProfile(blob: Uint8Array): Profile | null {
   try {
-    const p = JSON.parse(fromUtf8(blob)) as Partial<Profile>;
-    return p && p.v === 1 && Array.isArray(p.groups) ? (p as Profile) : null;
+    const p = JSON.parse(fromUtf8(blob)) as { v?: unknown; groups?: unknown };
+    if (!p || !Array.isArray(p.groups)) return null;
+    // A version 1 profile is plain too, but its groups predate pqbox: start afresh.
+    if (p.v === 1) return { v: 2, groups: [] };
+    return p.v === 2 ? (p as Profile) : null;
   } catch {
     return null;
   }
@@ -394,7 +398,7 @@ let saving: Promise<void> = Promise.resolve();
 /** Saves the profile (sealed with the vault key when locked). One failure never blocks the next. */
 export function save(): Promise<void> {
   const next = saving.then(async () => {
-    const plain = utf8(JSON.stringify({ v: 1, groups: groups.value } satisfies Profile));
+    const plain = utf8(JSON.stringify({ v: 2, groups: groups.value } satisfies Profile));
     await store.saveProfile(vaultKey ? sealVault(vaultKey, plain) : plain);
     saveError.value = false;
   });

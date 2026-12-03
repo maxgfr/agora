@@ -1,7 +1,7 @@
 {
   "name": "agora",
   "short_name": "agora",
-  "description": "End-to-end encrypted polls and collective actions: one real person, one vote, and nobody knows who voted what. No account, no server.",
+  "description": "End-to-end encrypted polls and collective actions (pqbox: ML-KEM-1024 + P-384 hybrid post-quantum key exchange, XChaCha20-Poly1305): one real person, one vote, and nobody knows who voted what. No account, no server.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -17,8 +17,9 @@ const pkg = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8")) as { 
 
 export const CSP = [
   "default-src 'none'",
-  // No eval, no inline script.
-  "script-src 'self'",
+  // No eval, no inline script. 'wasm-unsafe-eval' lets pqbox compile its WebAssembly module
+  // (it allows WebAssembly compilation only, not eval or new Function).
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   // wss: for relays and trackers.
   "connect-src 'self' wss:",
@@ -36,7 +37,7 @@ const HEAD_INJECT = [
   `<meta name="color-scheme" content="light dark" />`,
   `<meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)" />`,
   `<meta name="theme-color" content="#141613" media="(prefers-color-scheme: dark)" />`,
-  `<meta name="description" content="End-to-end encrypted polls and collective actions: one real person, one vote, and nobody knows who voted what. No account, no server." />`,
+  `<meta name="description" content="End-to-end encrypted polls and collective actions (pqbox: ML-KEM-1024 + P-384 hybrid post-quantum key exchange, XChaCha20-Poly1305): one real person, one vote, and nobody knows who voted what. No account, no server." />`,
   `<meta name="apple-mobile-web-app-capable" content="yes" />`,
   `<meta name="mobile-web-app-capable" content="yes" />`,
   `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />`,
