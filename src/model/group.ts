@@ -33,6 +33,8 @@ import {
 } from "./events";
 
 export interface MemberView extends MemberCard {
+  /** The member's pqbox KEM public key (checked against the card's `box`). */
+  boxKey: string;
   via: "founder" | "vouch" | "ticket";
   vouchedBy: string[];
   issuer?: string;
@@ -79,7 +81,7 @@ export interface GroupView {
   /** An exclusion took effect and no new key followed it. */
   needsRekey: boolean;
   /** Members missing the current key (admitted after the last rekey). */
-  needsGrant: MemberCard[];
+  needsGrant: MemberView[];
   /** The current key, when it is not the link key. */
   currentKey?: Bytes;
   /** Entry password batches from the group's organizers. */
@@ -180,6 +182,7 @@ export function fold(
   const burned = new Set<string>();
   roster.set(genesis.founder.key, {
     ...genesis.founder,
+    boxKey: genesis.boxKey,
     via: "founder",
     vouchedBy: [],
     admittedAt: genesis.ts,
@@ -246,6 +249,7 @@ export function fold(
       }
       const m: MemberView = {
         ...ev.member,
+        boxKey: ev.boxKey,
         via: byVouch ? "vouch" : "ticket",
         vouchedBy: byVouch ? vouchers : [],
         admittedAt: ev.ts,

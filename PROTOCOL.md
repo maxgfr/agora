@@ -1,33 +1,44 @@
-# agora protocol, version 1
+# agora protocol, version 2
 
 This describes what a device sends, stores and checks. The reference implementation is in
 `src/crypto` and `src/model`.
 
+Version 2 moves agora's encryption, key exchange and hashing to
+[pqbox](https://github.com/maxgfr/pqbox) (npm `pqbox`, suite `pqbox-max`). Version 1 (X25519
+boxes) is not read anymore.
+
 ## Primitives
 
-| Use | Primitive |
-| --- | --- |
-| Member keys, vouches, ring signatures | ristretto255 (RFC 9496), SHA-512 |
-| Hash to group | `hash_to_ristretto255` (RFC 9380), per-purpose DST |
-| Blind tickets | BLS on BLS12-381, signatures in G1 (48 bytes), keys in G2 (96 bytes) |
-| Key derivation | HKDF-SHA-256 |
-| Event encryption, boxes | XChaCha20-Poly1305 |
-| Boxes | X25519 ephemeral-static |
-| Device lock | Argon2id (t = 2, m = 19 MiB, p = 1) |
-| Relay events | Nostr NIP-01 (secp256k1 Schnorr, one throwaway key per event) |
+| Use | Primitive | From |
+| --- | --- | --- |
+| Boxes (group keys, vouch requests) | pqbox sealed box, suite `pqbox-max`: ML-KEM-1024 + ECDH P-384 hybrid KEM, HKDF-SHA-256, XChaCha20-Poly1305 | pqbox |
+| Event encryption, device lock | pqbox AEAD: XChaCha20-Poly1305, random 192-bit nonce | pqbox |
+| Key derivation | HKDF-SHA-256 | pqbox |
+| Ids, signed messages, fingerprints | SHA-256 | pqbox |
+| Member keys, vouches, ring signatures | ristretto255 (RFC 9496), SHA-512 | `@noble/curves`, `@noble/hashes` |
+| Hash to group | `hash_to_ristretto255` (RFC 9380), per-purpose DST | `@noble/curves` |
+| Blind tickets | BLS on BLS12-381, signatures in G1 (48 bytes), keys in G2 (96 bytes) | `@noble/curves` |
+| Device lock key | Argon2id, `passwordDeriveKey` (lock version 0x02: m = 64 MiB, t = 3, p = 1; 16-byte salt) | pqbox |
+| Relay events | Nostr NIP-01 (secp256k1 Schnorr, one throwaway key per event) | `@noble/curves` |
+
+pqbox has no ring signatures and no blind signatures, so those stay on `@noble`. Nostr imposes
+secp256k1.
+
+pqbox objects (keys, sealed boxes, AEAD ciphertexts) carry pqbox's own 6-byte `PQB` header; agora
+reads `pqbox-max` objects only (pqbox's default suite policy).
 
 All signed and hashed inputs are length-prefixed (`u32` big endian) and domain-separated.
 
 ## Group keys
 
-A group is a 32-byte secret `S`. With `HKDF(S, info)`:
+A group is a 32-byte secret `S`. With `HKDF(S, info)` (HKDF-SHA-256, no salt):
 
-- `groupId = HKDF(S, "agora/v1/group-id", 16)`, named in every signature;
-- `topic = HKDF(S, "agora/v1/topic")`, the hex `#t` tag of the group's relay events;
-- `signalTopic = HKDF(S, "agora/v1/signal-topic")`, where devices meet for WebRTC;
-- `linkKey = HKDF(S, "agora/v1/link-key")`, the first event key.
+- `groupId = HKDF(S, "agora/v2/group-id", 16)`, named in every signature;
+- `topic = HKDF(S, "agora/v2/topic")`, the hex `#t` tag of the group's relay events;
+- `signalTopic = HKDF(S, "agora/v2/signal-topic")`, where devices meet for WebRTC;
+- `linkKey = HKDF(S, "agora/v2/link-key")`, the first event key.
 
-A key's id is `SHA-256("agora/v1/key-id" ‖ key)[0..8]`.
+A key's id is `SHA-256("agora/v2/key-id" ‖ key)[0..8]`.
 
 The invitation is `https://…/agora/#g=<b64url(S)>.<b64url(genesisId)>`. The genesis id pins the
 founding event: an event claiming to be another genesis is ignored.
@@ -35,10 +46,13 @@ founding event: an event claiming to be another genesis is ignored.
 ## Sealed events
 
 ```
-sealed = 0x01 ‖ keyId (8) ‖ nonce (24) ‖ XChaCha20-Poly1305(key, nonce, aad, pad(json))
-aad    = 0x01 ‖ keyId ‖ nonce ‖ groupId
+sealed = 0x02 ‖ keyId (8) ‖ pqbox.encrypt(key, pad(json), aad)
+aad    = 0x02 ‖ keyId ‖ groupId
 pad(x) = u32(len x) ‖ x ‖ zeros, to the next power of two (at least 256 bytes)
 ```
+
+`pqbox.encrypt` is XChaCha20-Poly1305 with a random 24-byte nonce; its output is pqbox's AEAD
+object (`PQB` header ‖ nonce ‖ ciphertext ‖ tag).
 
 Plaintext is at most 96 KiB. On the wire a sealed event is base64url. Its **wire id** is
 `SHA-256(wire)[0..16]` (used to de-duplicate and in peer sync). Its **event id** is
@@ -51,7 +65,7 @@ holding only the invitation can follow admissions. Content events (`poll`, `vote
 
 ## Signatures
 
-`signedMessage(ev) = SHA-256("agora/v1/event" ‖ groupId ‖ canonical(ev without sig))`.
+`signedMessage(ev) = SHA-256("agora/v2/event" ‖ groupId ‖ canonical(ev without sig))`.
 
 **Schnorr** (domain `d`, secret `x`, public `P = xG`): `k` hedged (hash of `x`, the message and
 32 random bytes), `R = kG`, `c = H_s(d, R, P, m)`, `s = k + c·x`; signature `R ‖ s` (64 bytes);
@@ -80,9 +94,9 @@ The requester picks `r`, sends `r·M`; the organizer returns `sk·r·M`; the req
 
 All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url.
 
-- `genesis {name, about, policy: {vouches, issuers[]}, founder: card, sig: pop}`
-- `request {to, box, sig: pop}` — a newcomer asks the member whose X25519 key is `to` to vouch:
-  `box = boxSeal(to, JSON {card}, "agora/v1/request:" ‖ groupId)`; `sig` is the newcomer's pop
+- `genesis {name, about, policy: {vouches, issuers[]}, founder: card, boxKey, sig: pop}`
+- `request {to, box, sig: pop}` — a newcomer asks the member whose card `box` is `to` to vouch:
+  `box = boxSeal(member's boxKey, JSON {card}, "agora/v1/request:" ‖ groupId)`; `sig` is the newcomer's pop
   signature, checked by the recipient against the key inside the box (nobody else can check it,
   nor see who asks)
 - `passes {issuer, keys[], nonce, sig: BLS}` — a batch of one-time entry passwords: each password
@@ -90,17 +104,31 @@ All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url
   `keyPairFromSeed("agora/v1/pass-key:" ‖ groupId ‖ p)`; only the public keys are listed, signed
   by the organizer (BLS, DST `AGORA-V1-ISSUER_…`)
 - `vouch {for: card, by, sig: vouch}` — a vouch published for the newcomer's device to collect
-- `admit {member: card, vouches: [{by, sig}], ticket?: {issuer, sig}, pass?: {batch, sig}, sig: pop}`
+- `admit {member: card, boxKey, vouches: [{by, sig}], ticket?: {issuer, sig}, pass?: {batch, sig}, sig: pop}`
   — `pass.sig` is an LSAG over the batch's keys, tag `"agora/v1/tag/pass:" ‖ groupId ‖ batch`,
-  message `SHA-256("agora/v1/pass" ‖ groupId ‖ key ‖ box)`: its key image spends the password
+  message `SHA-256("agora/v2/pass" ‖ groupId ‖ key ‖ box)`: its key image spends the password
 - `poll {q, options[2..20], multi, closes, ring[], nonce, exclude?, sig: LSAG(create)}`
 - `vote {poll, choice[], seq, sig: LSAG(vote)}`
 - `action {title, details, threshold, closes, ring[], nonce, sig: LSAG(create)}`
 - `pledge {action, on, seq, sig: LSAG(pledge)}`
-- `key {by, kid, boxes: [{to, box}], sig: schnorr}`
+- `key {by, kid, boxes: [{to, box}] (1 to 12), sig: schnorr}`
 
-A card is `{key, box, name?}`: the ristretto key, the X25519 key, a pseudonym. A vouch signs
-`SHA-256("agora/v1/vouch" ‖ groupId ‖ key ‖ box ‖ name)`.
+A card is `{key, box, name?}`: the ristretto key, the SHA-256 of the member's pqbox KEM public
+key, a pseudonym. The KEM public key itself (`boxKey`, a 1,671-byte `pqbox-max` key) is too large
+for a QR code, so it is published once, in the member's `genesis` or `admit`, which is valid only
+if `SHA-256(boxKey) = card.box` and pqbox parses `boxKey` as a `pqbox-max` KEM public key. A vouch
+signs `SHA-256("agora/v2/vouch" ‖ groupId ‖ key ‖ box ‖ name)`, so it commits to the KEM key
+through its digest.
+
+## Boxes
+
+```
+boxSeal(boxKey, data, ctx) = pqbox.seal(boxKey, SHA-256("agora/v2/box-context" ‖ ctx) ‖ data)
+```
+
+A pqbox sealed box is anonymous and carries no associated data, so the context is bound by
+sealing its digest in front of the data; `boxOpen` refuses a box whose digest differs. Boxes are
+1,711 bytes plus their content (ML-KEM-1024 ciphertext 1,568 bytes, P-384 point 97 bytes).
 
 ## Folding
 
@@ -119,19 +147,35 @@ Every device folds the events whose signatures check, deterministically
    that are `on` reach its threshold.
 5. A poll with `exclude` takes effect at `closes` if option 0 has more than half of its ring.
    The excluded key leaves the roster and can never be admitted again.
-6. Keys: a `key` event by a current member boxes a key to members' X25519 keys
-   (`box = eph ‖ nonce ‖ XChaCha20-Poly1305(HKDF(X25519(eph, to), eph ‖ to, "agora/v1/box"), nonce, "agora/v1/box:" ‖ groupId ‖ kid, key)`).
+6. Keys: a `key` event by a current member boxes a key to members' pqbox KEM keys
+   (`box = boxSeal(boxKey, key, "agora/v1/box:" ‖ groupId ‖ kid)`, `to` = the member's card
+   `box`). At most 12 boxes go in one event (about 29 KiB of JSON, a 32 KiB padding bucket):
+   a rekey for a larger group is several `key` events with the same `kid`, read together.
    After an exclusion, the first online member publishes a new key boxed to the remaining
-   members; members admitted later get the current key in a further `key` event.
+   members; members admitted later get the current key in further `key` events.
+
+## Device lock
+
+The profile on the device can be locked with a passphrase:
+
+```
+lock = 0x02 ‖ salt (16) ‖ pqbox.encrypt(key, profile, aad = "agora/v2/vault" ‖ 0x02 ‖ salt)
+key  = pqbox.passwordDeriveKey(NFKC(passphrase), salt, {mCost: 65536, tCost: 3, pCost: 1, length: 32})
+```
+
+The Argon2id costs are constants of the version byte (0x02: pqbox's defaults, 64 MiB, 3 passes,
+1 lane), never read from the stored data, so a tampered lock cannot choose them. Raising them
+means a new version byte. A lock with an unknown version is refused.
 
 ## Codes passed by hand
 
 QR codes or text, each prefixed and base64url (`gid` is the 16-byte group id, so a scanner
-knows which group a code is for; version 1 codes have no `gid` and are still read):
+knows which group a code is for; version 1 ticket codes have no `gid` and are still read; cards
+before `AC3.` named an X25519 key and are refused):
 
 | Code | Content |
 | --- | --- |
-| `AC2.` card | `gid ‖ key ‖ box ‖ utf8(name)` |
+| `AC3.` card | `gid ‖ key ‖ box ‖ utf8(name)` (`box`: SHA-256 of the pqbox KEM key) |
 | `AT2.` ticket request | `gid ‖ r·M` (48 bytes) |
 | `AS2.` ticket answer | `gid ‖ sk·r·M` (48 bytes) |
 | `AO2.` organizer key | `gid ‖ BLS secret` (32 bytes) |

@@ -45,13 +45,18 @@ or the organizer sees who voted what. agora keeps both properties at once:
   WebRTC**, so a vote still spreads if every relay drops it.
 - **One scan button** in the header reads any agora code (an invitation, a newcomer's card, a
   ticket request or answer, an organizer key) and opens the screen it is for.
+- **Post-quantum encryption with [pqbox](https://github.com/maxgfr/pqbox)**: group keys and
+  requests are boxed with pqbox's `pqbox-max` suite (ML-KEM-1024 + ECDH P-384 hybrid KEM, sealed
+  boxes with HKDF-SHA-256 + XChaCha20-Poly1305), and events are encrypted with pqbox's AEAD, so
+  traffic recorded today stays closed to a future quantum computer.
 - **Installable PWA**, works offline once loaded, English and French, optional **passphrase lock**
-  of the device's keys (Argon2id), strict CSP, Trusted Types, no telemetry.
+  of the device's keys (pqbox: Argon2id + XChaCha20-Poly1305), strict CSP, Trusted Types, no telemetry.
 
 ## How it works, in one paragraph
 
-Each member holds, per group, a ristretto255 key (voting, signing) and an X25519 key (receiving
-group keys). The roster is the set of keys admitted by valid vouches or tickets, replayed in
+Each member holds, per group, a ristretto255 key (voting, signing) and a pqbox `pqbox-max` KEM
+key (receiving group keys; its SHA-256 is on the member's card, the key itself in their
+admission). The roster is the set of keys admitted by valid vouches or tickets, replayed in
 time order by every device. A poll fixes its ring (the members at that moment); a vote is an
 LSAG signature over that ring with a key image `I = x·H_p(poll)`: the same member always gives the
 same image for a poll (so double votes are caught), and unrelated images across polls (so votes
@@ -70,6 +75,9 @@ agora is honest about what it does not do (details in [SECURITY.md](SECURITY.md)
 - Results are computed from the events a device has received.
 - Groups are capped at **256 members** (a vote over the whole group is then about 8 KiB and is
   checked in about 130 ms, in a worker).
+- **Signatures are not post-quantum**: the ring signatures, blind tickets and Nostr signatures
+  stay on elliptic curves (pqbox has no ring or blind signatures), so a large quantum computer
+  could forge votes or unmask recorded ones. Encryption is post-quantum.
 
 ## Develop
 
@@ -83,7 +91,8 @@ bun run test:e2e   # Playwright: three browsers vouch, take a ticket, vote and c
 bun run lint && bun run typecheck && bun run build && bun run check-size
 ```
 
-The code: `src/crypto` (ring signatures, blind tickets, sealing, the vault), `src/model` (events,
+The code: `src/crypto` (ring signatures, blind tickets, sealing and boxes on
+[pqbox](https://github.com/maxgfr/pqbox), the vault), `src/model` (events,
 the roster fold, sessions, sync), `src/signal` and `src/net` (Nostr, WebTorrent, WebRTC, shared
 with [hush](https://github.com/maxgfr/hush)), `src/ui` (Preact).
 

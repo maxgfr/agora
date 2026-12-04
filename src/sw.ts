@@ -24,12 +24,7 @@ interface SwScope {
   addEventListener(type: "fetch", fn: (e: FetchEvent) => void): void;
   addEventListener(type: "message", fn: (e: MessageEvent) => void): void;
   skipWaiting(): Promise<void>;
-  clients: {
-    claim(): Promise<void>;
-    matchAll(opts: {
-      type: "window";
-    }): Promise<{ url: string; navigate(url: string): Promise<unknown> }[]>;
-  };
+  clients: { claim(): Promise<void> };
   location: Location;
   registration: { scope: string };
 }
@@ -67,13 +62,6 @@ const typeOf = (url: string): string => {
 };
 /** What an older version left behind. */
 const stale = (key: string) => key.startsWith("agora-") && key !== CACHE;
-/**
- * The caches of the two builds (3-4 December 2026) that opened profiles of the previous format as
- * empty and could then save the emptiness over them. A page still running one of them must not
- * wait for "Update available": this version takes over at once and reloads it.
- */
-const REPLACED = new Set(["agora-f88e9738dfea4456", "agora-2b4a068ac51cb061"]);
-const replacesUnsafeBuild = async () => (await caches.keys()).some((key) => REPLACED.has(key));
 
 async function sha256(body: ArrayBuffer): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
@@ -108,7 +96,6 @@ sw.addEventListener("install", (e) => {
         if (!res.ok || (await sha256(body)) !== expected) throw new Error(`integrity: ${url}`);
         await cache.put(url, res);
       }
-      if (await replacesUnsafeBuild()) await sw.skipWaiting();
     })(),
   );
 });
@@ -116,13 +103,8 @@ sw.addEventListener("install", (e) => {
 sw.addEventListener("activate", (e) => {
   e.waitUntil(
     (async () => {
-      const unsafe = await replacesUnsafeBuild();
       for (const key of await caches.keys()) if (stale(key)) await caches.delete(key);
       await sw.clients.claim();
-      // Not awaited: the reload's own request waits for this activation to finish.
-      if (unsafe)
-        for (const client of await sw.clients.matchAll({ type: "window" }))
-          void client.navigate(client.url).catch(() => {});
     })(),
   );
 });

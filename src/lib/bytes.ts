@@ -139,7 +139,3 @@ export function readU64(b: Uint8Array, off = 0): number {
   if (v > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("counter overflow");
   return Number(v);
 }
-
-export async function sha256(data: Uint8Array): Promise<Bytes> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(data)));
-}

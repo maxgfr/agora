@@ -98,12 +98,6 @@ export function App(): JSX.Element {
           </div>
         )}
         {p === "locked" && <Locked />}
-        {p === "newer" && (
-          <div class="stack narrow">
-            <h1>{t("newerTitle")}</h1>
-            <p class="lead">{t("newerHint")}</p>
-          </div>
-        )}
         {p === "elsewhere" && (
           <div class="stack narrow">
             <h1>{t("elsewhereTitle")}</h1>
