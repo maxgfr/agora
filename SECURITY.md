@@ -4,15 +4,14 @@
 
 | Property | How |
 | --- | --- |
-| Content is private to the group | Every event is sealed (pqbox AEAD, XChaCha20-Poly1305) with a key that comes from the invitation's `#fragment` or from a later rekey. Relays and trackers see an opaque tag and ciphertext. |
-| Recorded traffic stays closed to a future quantum computer | Group keys (after a rekey) and vouch requests are boxed to each member with a [pqbox](https://github.com/maxgfr/pqbox) sealed box, suite `pqbox-max`: ML-KEM-1024 + ECDH P-384 hybrid KEM. A box opens only if both ML-KEM-1024 and P-384 are broken, so recording the relays today ("harvest now, decrypt later") does not give the group keys away later. |
+| Content is private to the group | Every event is sealed (XChaCha20-Poly1305) with a key that comes from the invitation's `#fragment` or from a later rekey. Relays and trackers see an opaque tag and ciphertext. |
 | One member, one vote | Votes are LSAG ring signatures with a per-poll key image: two votes by one member are recognized, and the later one replaces the earlier. |
 | Nobody knows who voted what | The ring signature does not reveal which member of the ring signed (anonymity under DDH in ristretto255). Key images of the same member in two polls are unrelated, so votes cannot be linked across polls. Poll creators are anonymous too. |
 | Members are real people | Admission requires `k` vouches from current members, or a blind ticket from an organizer of the group. |
 | Asking a member | A newcomer types the member's pseudonym, and the form never says whether it exists (a request always reads as sent): the app never shows the member list to non-members (though anyone holding the link could read the admissions and their names). The request is boxed to that member, so other holders of the link see neither who asks nor whom. |
 | The organizer cannot link a ticket to a vote | An entry password is proven with a ring signature over its whole batch: the organizer, who knows whom they gave which password, cannot tell which one was used. A scanned ticket is a blind BLS signature: the organizer never sees the member key it certifies. Either way the admission is published after a random delay. |
 | Excluded members lose access | An exclusion removes the key from future rings and is followed by a new group key boxed to the remaining members only. |
-| Keys at rest | Optional passphrase lock of the profile on the device: pqbox derives a key from the passphrase with Argon2id at pqbox's default costs (64 MiB, 3 passes, 1 lane, run in a worker), then encrypts with pqbox AEAD (XChaCha20-Poly1305). The costs are fixed by the lock's format version (raising them means a new version), never read from the stored data. |
+| Keys at rest | Optional passphrase lock (Argon2id + XChaCha20-Poly1305) of the profile on the device. |
 | The page itself | Strict CSP (`script-src 'self'`, no inline script or style), Trusted Types, frame busting, a service worker that checks the SHA-256 of every cached file. |
 
 ## What it does not protect
@@ -42,17 +41,8 @@
   the group secret, which leaves the address bar as soon as an invitation is opened.
 - **Device compromise.** Malware on a device, or someone with an unlocked device, can vote as
   its owner.
-- **Signatures are not post-quantum.** Confidentiality is (see above), but the ring signatures
-  (ristretto255), the Schnorr signatures made with the same key, the blind tickets (BLS12-381) and
-  Nostr's event signatures (secp256k1) rely on discrete logarithms and pairings. pqbox has no ring
-  or blind signatures, and a member's ristretto key is their identity in every ring, so a
-  separate post-quantum signing key would not stop a quantum attacker who can already sign as
-  them through the ring. A large quantum computer could therefore forge votes and admissions,
-  and break the anonymity of recorded votes. The link secret (in the invitation's `#fragment`)
-  is symmetric and unaffected, so content sealed with the link key stays as safe as the link.
-- **The invitation link is the group's root.** Anyone holding it reads every event sealed with
-  the link key (admissions, requests, rekeys) and, until the first exclusion, all content: the
-  post-quantum boxes protect group keys from someone who recorded the traffic without the link.
+- **No post-quantum security.** The ring signatures and blind tickets rely on discrete logarithms
+  (and pairings): a large quantum computer could break anonymity of recorded votes.
 
 ## Reporting a vulnerability
 

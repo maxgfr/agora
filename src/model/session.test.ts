@@ -326,7 +326,7 @@ test("a request whose signature does not match its card is ignored", async () =>
   const other = device(victim, { offline: true });
   // Mallory boxes the victim's card and signs the event correctly, but with her own key.
   const box = boxSeal(
-    Buffer.from(a.s.me.boxKey, "base64url"),
+    Buffer.from(a.s.me.card.box, "base64url"),
     new TextEncoder().encode(JSON.stringify({ card: other.s.me.card })),
     requestContext(a.s.g.groupId),
   );
@@ -342,9 +342,7 @@ test("a request whose signature does not match its card is ignored", async () =>
   ).toString("base64url");
   await mallory.s.publish(forged);
   // The same request made properly does show (so the check above is what stops the forgery).
-  await mallory.s.publish(
-    createRequest(mallory.s.g, mallory.s.me, { box: a.s.me.card.box, boxKey: a.s.me.boxKey }),
-  );
+  await mallory.s.publish(createRequest(mallory.s.g, mallory.s.me, a.s.me.card));
   for (const w of await mallory.store.wires(record.id)) await a.s.ingest(w, true);
   await until(() => a.s.requests.value.length === 1);
   expect(a.s.requests.value.map((r) => r.card.key)).toEqual([mallory.s.me.card.key]);

@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { fromB64u, randomBytes, readU32 } from "../../lib/bytes";
+import { fromB64u } from "../../lib/bytes";
 import { cardCode, fingerprint, parseAnswer, requestCode } from "../../model/codes";
 import type { GroupView } from "../../model/group";
 import type { GroupSession } from "../../model/session";
@@ -9,12 +9,9 @@ import { useAction } from "../components/useAction";
 import { useIntent } from "../components/useIntent";
 import { t } from "../i18n";
 
-/**
- * Ten seconds to three minutes, from the CSPRNG (the delay is what unlinks an admission from the
- * moment its ticket was signed, so it must not be guessable): enough to blur that moment.
- */
+/** Ten seconds to ten minutes: enough to blur the moment the ticket was signed. */
 function randomDelay(): number {
-  return 10_000 + (readU32(randomBytes(4)) % 170_000);
+  return 10_000 + Math.floor(Math.random() * 170_000);
 }
 
 /** A delayed admission: a countdown (the wait is deliberate, not a frozen page), and a way out. */

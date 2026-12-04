@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 const fr = {
   tagline: "Décider ensemble, sans dire qui a voté quoi.",
   intro:
-    "Des sondages et des actions communes pour un groupe : une personne réelle, une voix, et personne ne sait qui a voté quoi. Chiffré de bout en bout avec pqbox (échange de clés hybride post-quantique ML-KEM-1024 + P-384, XChaCha20-Poly1305), sans compte ni serveur.",
+    "Des sondages et des actions communes pour un groupe : une personne réelle, une voix, et personne ne sait qui a voté quoi. Chiffré de bout en bout, sans compte ni serveur.",
   createGroup: "Créer un groupe",
   joinGroup: "Rejoindre un groupe",
   yourGroups: "Vos groupes",
@@ -185,7 +185,7 @@ const fr = {
   language: "Langue",
   lockTitle: "Verrou de l'appareil",
   lockHint:
-    "Chiffre vos groupes et vos clés sur cet appareil avec une phrase de passe (Argon2id, puis XChaCha20-Poly1305 avec pqbox). Sans elle, toute personne qui a accès à l'appareil peut voter à votre place.",
+    "Chiffre vos groupes et vos clés sur cet appareil avec une phrase de passe (Argon2id). Sans elle, toute personne qui a accès à l'appareil peut voter à votre place.",
   passphrase: "Phrase de passe",
   passphraseRepeat: "Répétez-la",
   mismatch: "Les deux phrases diffèrent.",
@@ -208,6 +208,9 @@ const fr = {
   wipeConfirm: "Effacer tous vos groupes et vos clés de cet appareil ?",
   updateReady: "Une nouvelle version est prête.",
   reload: "Recharger",
+  newerTitle: "Votre profil vient d'une version plus récente",
+  newerHint:
+    "Cette version d'agora ne sait pas encore le lire. Il est conservé tel quel sur cet appareil : n'effacez pas les données du site. Une prochaine mise à jour l'ouvrira.",
   bootError: "Le stockage du navigateur est indisponible (navigation privée ?).",
   hours: "{n} h",
   days: "{n} j",
@@ -288,7 +291,7 @@ export type Key = keyof Dict;
 const en: Dict = {
   tagline: "Decide together, without saying who voted what.",
   intro:
-    "Polls and collective actions for a group: one real person, one vote, and nobody knows who voted what. End-to-end encrypted with pqbox (ML-KEM-1024 + P-384 hybrid post-quantum key exchange, XChaCha20-Poly1305), no account, no server.",
+    "Polls and collective actions for a group: one real person, one vote, and nobody knows who voted what. End-to-end encrypted, no account, no server.",
   createGroup: "Create a group",
   joinGroup: "Join a group",
   yourGroups: "Your groups",
@@ -459,7 +462,7 @@ const en: Dict = {
   language: "Language",
   lockTitle: "Device lock",
   lockHint:
-    "Encrypts your groups and keys on this device with a passphrase (Argon2id, then XChaCha20-Poly1305 with pqbox). Without it, anyone with access to the device can vote as you.",
+    "Encrypts your groups and keys on this device with a passphrase (Argon2id). Without it, anyone with access to the device can vote as you.",
   passphrase: "Passphrase",
   passphraseRepeat: "Repeat it",
   mismatch: "The two passphrases differ.",
@@ -482,6 +485,9 @@ const en: Dict = {
   wipeConfirm: "Erase all your groups and keys from this device?",
   updateReady: "A new version is ready.",
   reload: "Reload",
+  newerTitle: "Your profile comes from a newer version",
+  newerHint:
+    "This version of agora cannot read it yet. It is kept as it is on this device: do not clear the site's data. An upcoming update will open it.",
   bootError: "Browser storage is unavailable (private browsing?).",
   hours: "{n} h",
   days: "{n} d",

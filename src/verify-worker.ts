@@ -1,10 +1,11 @@
 /**
  * The page's crypto worker: ring signature checks (a backlog of votes in a large group takes
- * seconds) and pqbox's Argon2id for the device lock (a second or two of solid CPU on a phone), both off
+ * seconds) and Argon2id for the device lock (half a second of solid CPU on a phone), both off
  * the page's thread so it stays responsive meanwhile.
  */
-import { type ArgonParams, argon2Key } from "./crypto/argon";
+import { argon2id } from "@noble/hashes/argon2.js";
 import { ringVerify } from "./crypto/ristretto";
+import { ARGON } from "./crypto/vault";
 
 type Job =
   | {
@@ -15,7 +16,7 @@ type Job =
       sig: Uint8Array;
       tag: Uint8Array;
     }
-  | { id: number; kind: "argon2"; pass: Uint8Array; salt: Uint8Array; params: ArgonParams };
+  | { id: number; kind: "argon2"; pass: Uint8Array; salt: Uint8Array };
 
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<Job>) => void) | null;
@@ -26,11 +27,9 @@ scope.onmessage = (e) => {
   const j = e.data;
   if (j.kind === "argon2") {
     try {
-      scope.postMessage({ id: j.id, key: argon2Key(j.pass, j.salt, j.params) });
+      scope.postMessage({ id: j.id, key: argon2id(j.pass, j.salt, { ...ARGON, dkLen: 32 }) });
     } catch (err) {
       scope.postMessage({ id: j.id, error: String(err) });
-    } finally {
-      j.pass.fill(0);
     }
     return;
   }

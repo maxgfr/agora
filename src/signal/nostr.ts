@@ -7,8 +7,8 @@
  * (`freshKeys`) so a relay cannot even group a log's events by author.
  */
 import { schnorr } from "@noble/curves/secp256k1.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { sha256 } from "pqbox";
 import { fromHex, toHex } from "../lib/bytes";
 import {
   aggregateState,

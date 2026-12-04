@@ -7,14 +7,7 @@
 import { signal } from "@preact/signals";
 import { type Issuer, issuerFromSecret, newIssuer, signBlinded, unblind } from "../crypto/blind";
 import { keyImage, schnorrVerify } from "../crypto/ristretto";
-import {
-  boxKeyPair,
-  boxOpen,
-  type GroupKeys,
-  groupKeys,
-  open as openSealed,
-  seal,
-} from "../crypto/seal";
+import { boxOpen, type GroupKeys, groupKeys, open as openSealed, seal } from "../crypto/seal";
 import { fromB64u, fromUtf8, randomBytes, toB64u, toHex, utf8 } from "../lib/bytes";
 import type { SignalConfig, TransportFactory } from "../signal/mux";
 import { LOG_KIND, NostrTransport } from "../signal/nostr";
@@ -23,7 +16,7 @@ import {
   createAction,
   createAdmit,
   createGenesis,
-  createKeyEvents,
+  createKeyEvent,
   createPassBatch,
   createPledge,
   createPoll,
@@ -31,7 +24,7 @@ import {
   createVote,
   createVouchEvent,
   type Me,
-  meFromKeys,
+  meFromSeed,
   normalizePassword,
   passKey,
   passProof,
@@ -66,11 +59,7 @@ export interface GroupRecord {
   genesisId: string;
   /** Cached for the home screen. */
   name: string;
-  /** Seed of our ristretto key in this group. */
   seed: string;
-  /** Our pqbox KEM key pair in this group (`pqbox-max`), base64url. */
-  box: string;
-  boxKey: string;
   memberName?: string;
   /** Organizer keys held on this device (BLS secrets), with how many tickets each signed. */
   organizer?: { secret: string; served: number }[];
@@ -159,11 +148,7 @@ export class GroupSession {
     verdicts: [string, boolean][] = [],
   ) {
     this.g = groupKeys(fromB64u(record.secret));
-    this.me = meFromKeys(
-      fromB64u(record.seed),
-      { secret: fromB64u(record.box), pub: fromB64u(record.boxKey) },
-      record.memberName,
-    );
+    this.me = meFromSeed(fromB64u(record.seed), record.memberName);
     this.verifier = new Verifier(this.g.groupId, net.ringCheck, verdicts, (id, ok) => {
       void this.store.setVerdict(record.id, id, ok);
     });
@@ -704,12 +689,11 @@ export class GroupSession {
   async maintain(): Promise<void> {
     const view = this.view.value;
     if (!view?.me || this.closed) return;
-    const events = view.needsRekey
-      ? createKeyEvents(this.g, this.me, randomBytes(32), view.members)
-      : view.needsGrant.length > 0 && view.currentKey
-        ? createKeyEvents(this.g, this.me, view.currentKey, view.needsGrant)
-        : [];
-    for (const ev of events) await this.publish(ev);
+    if (view.needsRekey) {
+      await this.publish(createKeyEvent(this.g, this.me, randomBytes(32), view.members));
+    } else if (view.needsGrant.length > 0 && view.currentKey) {
+      await this.publish(createKeyEvent(this.g, this.me, view.currentKey, view.needsGrant));
+    }
   }
 }
 
@@ -729,8 +713,7 @@ export function foundGroup(opts: {
   const secret = randomBytes(32);
   const g = groupKeys(secret);
   const seed = randomBytes(32);
-  const box = boxKeyPair();
-  const me = meFromKeys(seed, box, opts.memberName);
+  const me = meFromSeed(seed, opts.memberName);
   const issuer = opts.organizer ? newIssuer() : null;
   const genesis = createGenesis(g, me, {
     name: opts.name,
@@ -743,8 +726,6 @@ export function foundGroup(opts: {
     genesisId: eventId(genesis),
     name: opts.name,
     seed: toB64u(seed),
-    box: toB64u(box.secret),
-    boxKey: toB64u(box.pub),
     joinedAt: Date.now(),
   };
   if (opts.memberName) record.memberName = opts.memberName;
@@ -754,15 +735,12 @@ export function foundGroup(opts: {
 
 /** A record for a group joined from an invitation (its events come from the network). */
 export function joinRecord(inv: Invitation, memberName?: string): GroupRecord {
-  const box = boxKeyPair();
   const record: GroupRecord = {
     id: toHex(groupKeys(inv.secret).groupId),
     secret: toB64u(inv.secret),
     genesisId: inv.genesisId,
     name: "",
     seed: toB64u(randomBytes(32)),
-    box: toB64u(box.secret),
-    boxKey: toB64u(box.pub),
     joinedAt: Date.now(),
   };
   if (memberName) record.memberName = memberName;

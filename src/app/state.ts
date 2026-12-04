@@ -22,22 +22,25 @@ import { foundGroup, type GroupRecord, GroupSession, joinRecord } from "../model
 import { IdbStore, MemoryStore, type Store } from "../model/store";
 import type { Key } from "../ui/i18n";
 import { diag, startDiagnostics, storageError } from "./diag";
+import { isEmptyNewerProfile, isNewerProfile } from "./newer";
 import { ringChecker, workerKdf } from "./ring-worker";
 import { type GroupTab, hashToRoute, type Route, routeToHash } from "./router";
 import { forgetOwnKeys, iceServers, settings, signalConfig } from "./settings";
 
 export type { GroupTab, Route };
 
-/** Version 2: groups on pqbox (version 1 groups used X25519 boxes and cannot be read anymore). */
 interface Profile {
-  v: 2;
+  v: 1;
   groups: GroupRecord[];
 }
 
 const LOCKED_FLAG = "agora.locked";
 const TAKEOVER_FLAG = "agora.takeover";
 
-export const phase = signal<"loading" | "locked" | "ready" | "error" | "elsewhere">("loading");
+/** "newer": the stored profile comes from a newer version; it is left untouched. */
+export const phase = signal<"loading" | "locked" | "ready" | "error" | "elsewhere" | "newer">(
+  "loading",
+);
 export const route = signal<Route>({ name: "home" });
 export const groups = signal<GroupRecord[]>([]);
 export const locked = signal(false);
@@ -310,7 +313,14 @@ export async function boot(): Promise<void> {
     // What the stored profile is decides, not the flag: a reload between writing the profile
     // and updating the flag must neither show a plain profile as locked nor, worse, read a
     // locked one as empty (and then save that emptiness over it).
-    const plain = blob ? parseProfile(blob) : { v: 2 as const, groups: [] };
+    // A profile saved by a newer version is neither empty nor locked with a passphrase this
+    // version could check: leave it as it is, with no way to erase it from here.
+    if (blob && isNewerProfile(blob)) {
+      phase.value = "newer";
+      return;
+    }
+    const plain =
+      blob && !isEmptyNewerProfile(blob) ? parseProfile(blob) : { v: 1 as const, groups: [] };
     if (!plain) {
       locked.value = true;
       phase.value = "locked";
@@ -326,7 +336,7 @@ export async function boot(): Promise<void> {
 /** Unlocks with the passphrase; false if it is wrong. */
 export async function unlock(pass: string): Promise<boolean> {
   const blob = await store.loadProfile();
-  if (!blob) return false;
+  if (!blob || isNewerProfile(blob)) return false;
   try {
     const { data, vk } = await openVault(pass, blob);
     const profile = parseProfile(data);
@@ -342,11 +352,8 @@ export async function unlock(pass: string): Promise<boolean> {
 /** The profile, if `blob` is a plain one (null: locked, or not a profile at all). */
 function parseProfile(blob: Uint8Array): Profile | null {
   try {
-    const p = JSON.parse(fromUtf8(blob)) as { v?: unknown; groups?: unknown };
-    if (!p || !Array.isArray(p.groups)) return null;
-    // A version 1 profile is plain too, but its groups predate pqbox: start afresh.
-    if (p.v === 1) return { v: 2, groups: [] };
-    return p.v === 2 ? (p as Profile) : null;
+    const p = JSON.parse(fromUtf8(blob)) as Partial<Profile>;
+    return p && p.v === 1 && Array.isArray(p.groups) ? (p as Profile) : null;
   } catch {
     return null;
   }
@@ -398,7 +405,7 @@ let saving: Promise<void> = Promise.resolve();
 /** Saves the profile (sealed with the vault key when locked). One failure never blocks the next. */
 export function save(): Promise<void> {
   const next = saving.then(async () => {
-    const plain = utf8(JSON.stringify({ v: 2, groups: groups.value } satisfies Profile));
+    const plain = utf8(JSON.stringify({ v: 1, groups: groups.value } satisfies Profile));
     await store.saveProfile(vaultKey ? sealVault(vaultKey, plain) : plain);
     saveError.value = false;
   });

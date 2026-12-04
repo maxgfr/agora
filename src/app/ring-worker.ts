@@ -7,17 +7,15 @@
  * updating), or the unlock. So each job has a deadline: past it the worker is replaced and
  * the job is done here instead. A verdict is cached for good, so it is never guessed.
  */
-import { type ArgonParams, passphraseBytes } from "../crypto/argon";
-import type { Kdf } from "../crypto/vault";
-import type { Bytes } from "../lib/bytes";
+import { type Bytes, utf8 } from "../lib/bytes";
 import { inlineRingCheck, type RingCheck, type RingJob } from "../model/verify";
 import { trustedScriptUrl } from "../security";
 import { diag } from "./diag";
 
 /** A ring of 256 members takes ~130 ms on a laptop; give a slow phone plenty of room. */
 const RING_TIMEOUT_MS = 4000;
-/** Argon2id (64 MiB, 3 passes) takes ~0.3 s on a laptop, seconds on an old phone. */
-const ARGON_TIMEOUT_MS = 60_000;
+/** Argon2id (19 MiB, 2 passes) takes ~0.1 s on a laptop, seconds on an old phone. */
+const ARGON_TIMEOUT_MS = 30_000;
 
 type Reply = { id: number; ok?: boolean; key?: Uint8Array; error?: string };
 
@@ -106,13 +104,15 @@ export function ringChecker(): RingCheck {
 }
 
 /** Argon2id for the device lock, off the page's thread (`inline` derives here instead). */
-export function workerKdf(inline: Kdf): Kdf {
+export function workerKdf(
+  inline: (pass: string, salt: Uint8Array) => Promise<Bytes>,
+): (pass: string, salt: Uint8Array) => Promise<Bytes> {
   if (!workerUrl()) return inline;
-  return async (pass: string, salt: Uint8Array, params: ArgonParams) => {
+  return async (pass, salt) => {
     const r = await call(
-      { kind: "argon2", pass: passphraseBytes(pass), salt, params },
+      { kind: "argon2", pass: utf8(pass.normalize("NFKC")), salt },
       ARGON_TIMEOUT_MS,
-      async () => ({ id: -1, key: await inline(pass, salt, params) }),
+      async () => ({ id: -1, key: await inline(pass, salt) }),
     );
     if (!r.key) throw new Error(r.error ?? "key derivation failed");
     return new Uint8Array(r.key) as Bytes;

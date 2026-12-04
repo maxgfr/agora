@@ -7,7 +7,7 @@
  * pushes new events as they come. Relays then are only one path among two:
  * a vote reaches the members online even if every relay dropped it.
  */
-import { digest, type GroupKeys, keyId, open as openSealed, seal } from "../crypto/seal";
+import { type GroupKeys, keyId, open as openSealed, seal } from "../crypto/seal";
 import { fromB64u, fromUtf8, randomBytes, toB64u, toHex, utf8 } from "../lib/bytes";
 import { RtcLink } from "../net/peer";
 import { type SignalConfig, SignalMux, type TransportFactory } from "../signal/mux";
@@ -49,7 +49,8 @@ export interface SwarmHost {
 
 /** The id of a sealed event on the wire: 16 bytes of its hash. */
 export async function wireId(wire: string): Promise<string> {
-  return toHex(digest(utf8(wire)).subarray(0, 16));
+  const digest = await crypto.subtle.digest("SHA-256", utf8(wire));
+  return toHex(new Uint8Array(digest).subarray(0, 16));
 }
 
 interface Peer {

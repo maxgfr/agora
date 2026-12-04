@@ -6,14 +6,11 @@
  */
 import { issuerVerify, verifyTicket } from "../crypto/blind";
 import { ringVerify, schnorrVerify } from "../crypto/ristretto";
-import { isBoxKey } from "../crypto/seal";
 import { fromB64u } from "../lib/bytes";
 import {
   type AgoraEvent,
   createTag,
   DOMAIN,
-  type MemberCard,
-  matchesCard,
   passMessage,
   passTag,
   pledgeTag,
@@ -41,10 +38,6 @@ export const inlineRingCheck: RingCheck = async (j) => ringVerify(j.msg, j.ring,
 
 const keys = (ring: readonly string[]) => ring.map((k) => fromB64u(k));
 
-/** A published pqbox KEM key: well formed, and the one the card names. */
-const boxKeyOk = (card: MemberCard, boxKey: string) =>
-  matchesCard(card, boxKey) && isBoxKey(fromB64u(boxKey));
-
 /**
  * The ring signature an event carries, as a job, or a synchronous verdict for
  * events that need none; `"pending"` while the poll or action it refers to is missing.
@@ -59,10 +52,7 @@ export function plan(
     const sig = fromB64u(ev.sig);
     switch (ev.t) {
       case "genesis":
-        return (
-          schnorrVerify(DOMAIN.pop, fromB64u(ev.founder.key), msg, sig) &&
-          boxKeyOk(ev.founder, ev.boxKey)
-        );
+        return schnorrVerify(DOMAIN.pop, fromB64u(ev.founder.key), msg, sig);
       case "request":
         // Its signer is inside the box: the recipient checks it (session.ts), nobody else can.
         return true;
@@ -70,7 +60,6 @@ export function plan(
         return schnorrVerify(DOMAIN.vouch, fromB64u(ev.by), vouchMessage(groupId, ev.for), sig);
       case "admit": {
         if (!schnorrVerify(DOMAIN.pop, fromB64u(ev.member.key), msg, sig)) return false;
-        if (!boxKeyOk(ev.member, ev.boxKey)) return false;
         const vm = vouchMessage(groupId, ev.member);
         for (const v of ev.vouches)
           if (!schnorrVerify(DOMAIN.vouch, fromB64u(v.by), vm, fromB64u(v.sig))) return false;

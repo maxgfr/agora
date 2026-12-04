@@ -1,24 +1,21 @@
 /**
  * Writing events: this device's keys in one group, and the signed events it
- * makes with them. A member has, per group (never reused across groups, so
- * two groups cannot link their members), a 32-byte seed from which the
- * ristretto voting key is derived, and a pqbox KEM key pair (`pqbox-max`)
- * that group keys are boxed to.
+ * makes with them. A member has one 32-byte seed per group (never reused
+ * across groups, so two groups cannot link their members) from which both
+ * the ristretto voting key and the X25519 box key are derived.
  */
 import { blindRequest, type Issuer, issuerSign } from "../crypto/blind";
 import { type KeyPair, keyPairFromSeed, ringSign, schnorrSign } from "../crypto/ristretto";
-import { type BoxKeyPair, boxKeyPair, boxSeal, type GroupKeys, keyId } from "../crypto/seal";
+import { boxKeyPair, boxSeal, type GroupKeys, keyId } from "../crypto/seal";
 import { type Bytes, concat, fromB64u, randomBytes, toB64u, utf8 } from "../lib/bytes";
 import {
   type Action,
   type Admit,
   boxContext,
-  boxDigest,
   createTag,
   DOMAIN,
   type Genesis,
   type KeyEvent,
-  MAX_KEY_BOXES,
   type MemberCard,
   type PassBatch,
   type Pledge,
@@ -40,33 +37,20 @@ import {
 export interface Me {
   seed: Bytes;
   sign: KeyPair;
-  box: BoxKeyPair;
-  /** The pqbox KEM public key, base64url (published in our genesis or admission). */
-  boxKey: string;
+  box: { secret: Bytes; pub: Bytes };
   card: MemberCard;
 }
 
-/** Someone a key can be boxed to: their card's `box` and the pqbox KEM key it names. */
-export interface Recipient {
-  box: string;
-  boxKey: string;
-}
-
-export function meFromKeys(seed: Uint8Array, box: BoxKeyPair, name?: string): Me {
+export function meFromSeed(seed: Uint8Array, name?: string): Me {
   const sign = keyPairFromSeed(seed);
-  const card: MemberCard = { key: toB64u(sign.pub), box: boxDigest(box.pub) };
+  const box = boxKeyPair(seed);
+  const card: MemberCard = { key: toB64u(sign.pub), box: toB64u(box.pub) };
   if (name) card.name = name;
-  return {
-    seed: Uint8Array.from(seed),
-    sign,
-    box: { secret: Uint8Array.from(box.secret), pub: Uint8Array.from(box.pub) },
-    boxKey: toB64u(box.pub),
-    card,
-  };
+  return { seed: Uint8Array.from(seed), sign, box, card };
 }
 
 export function newMe(name?: string): Me {
-  return meFromKeys(randomBytes(32), boxKeyPair(), name);
+  return meFromSeed(randomBytes(32), name);
 }
 
 export function createGenesis(
@@ -82,7 +66,6 @@ export function createGenesis(
     about: opts.about,
     policy: opts.policy,
     founder: me.card,
-    boxKey: me.boxKey,
     sig: "",
   };
   ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
@@ -97,10 +80,15 @@ export function vouchFor(g: GroupKeys, voucher: Me, card: MemberCard): Vouch {
   };
 }
 
-/** Asks the member `to` to vouch for us (only they can open it). */
-export function createRequest(g: GroupKeys, me: Me, to: Recipient, now = Date.now()): RequestEvent {
+/** Asks the member whose card is `to` to vouch for us (only they can open it). */
+export function createRequest(
+  g: GroupKeys,
+  me: Me,
+  to: MemberCard,
+  now = Date.now(),
+): RequestEvent {
   const box = boxSeal(
-    fromB64u(to.boxKey),
+    fromB64u(to.box),
     utf8(JSON.stringify({ card: me.card })),
     requestContext(g.groupId),
   );
@@ -203,14 +191,7 @@ export function createAdmit(
   },
   now = Date.now(),
 ): Admit {
-  const ev: Admit = {
-    t: "admit",
-    ts: now,
-    member: me.card,
-    boxKey: me.boxKey,
-    vouches: proof.vouches,
-    sig: "",
-  };
+  const ev: Admit = { t: "admit", ts: now, member: me.card, vouches: proof.vouches, sig: "" };
   if (proof.ticket) ev.ticket = proof.ticket;
   if (proof.pass) ev.pass = proof.pass;
   ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
@@ -342,35 +323,24 @@ export function createPledge(
   return ev;
 }
 
-/**
- * Boxes `key` to each recipient's pqbox KEM key (a rekey, or a grant to newcomers), in as many
- * key events as it takes ({@link MAX_KEY_BOXES} recipients each).
- */
-export function createKeyEvents(
+/** Boxes `key` to each recipient's X25519 key (a rekey, or a grant to newcomers). */
+export function createKeyEvent(
   g: GroupKeys,
   me: Me,
   key: Uint8Array,
-  recipients: readonly Recipient[],
+  recipients: readonly MemberCard[],
   now = Date.now(),
-): KeyEvent[] {
+): KeyEvent {
   const kid = keyId(key);
   const ctx = boxContext(g.groupId, kid);
-  const boxes = recipients.map((r) => ({
-    to: r.box,
-    box: toB64u(boxSeal(fromB64u(r.boxKey), key, ctx)),
-  }));
-  const events: KeyEvent[] = [];
-  for (let i = 0; i < boxes.length; i += MAX_KEY_BOXES) {
-    const ev: KeyEvent = {
-      t: "key",
-      ts: now,
-      by: me.card.key,
-      kid,
-      boxes: boxes.slice(i, i + MAX_KEY_BOXES),
-      sig: "",
-    };
-    ev.sig = toB64u(schnorrSign(DOMAIN.key, me.sign.secret, signedMessage(g.groupId, ev)));
-    events.push(ev);
-  }
-  return events;
+  const ev: KeyEvent = {
+    t: "key",
+    ts: now,
+    by: me.card.key,
+    kid,
+    boxes: recipients.map((r) => ({ to: r.box, box: toB64u(boxSeal(fromB64u(r.box), key, ctx)) })),
+    sig: "",
+  };
+  ev.sig = toB64u(schnorrSign(DOMAIN.key, me.sign.secret, signedMessage(g.groupId, ev)));
+  return ev;
 }

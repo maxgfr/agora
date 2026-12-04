@@ -2,18 +2,16 @@
  * What people pass to each other by hand, as links, QR codes or text:
  *
  *   invitation  https://…/agora/#g=<secret>.<genesis id>  (the secret never reaches a server)
- *   card        AC3.<group ‖ key ‖ box ‖ name>   a newcomer's keys, to be vouched for
+ *   card        AC2.<group ‖ key ‖ box ‖ name>   a newcomer's keys, to be vouched for
  *   request     AT2.<group ‖ blinded point>      a blind ticket request, for an organizer
  *   answer      AS2.<group ‖ blind signature>    the organizer's answer
  *   organizer   AO2.<group ‖ BLS secret>         an organizer key, for a co-organizer's device
  *
  * `group` is the 16-byte group id (not a secret): it lets the app's scanner open
- * the right group. Version 1 codes (`AT1.` …, without it) are still read, except
- * cards: `AC3.` cards name the member's pqbox KEM key by its SHA-256, and older
- * cards (an X25519 key) are refused.
+ * the right group. Version 1 codes (`AC1.` …, without it) are still read.
  * Fingerprints (5 emojis) let two people compare a card over a call.
  */
-import { digest } from "../crypto/seal";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { concat, fromB64u, fromHex, fromUtf8, toB64u, toHex, utf8 } from "../lib/bytes";
 import type { MemberCard } from "./events";
 
@@ -78,17 +76,16 @@ const withGroup = (prefix: string, groupId: string, data: Uint8Array) =>
 
 export function cardCode(card: MemberCard, groupId: string): string {
   return withGroup(
-    "AC3.",
+    "AC2.",
     groupId,
     concat(fromB64u(card.key), fromB64u(card.box), utf8(card.name ?? "")),
   );
 }
 
 export function parseCard(text: string): Scoped<MemberCard> | null {
-  const raw = prefixed("AC3.", text);
-  if (!raw || raw.length < GID + 64 || raw.length > GID + 64 + 256) return null;
-  const groupId = toHex(raw.subarray(0, GID));
-  const b = raw.subarray(GID);
+  const s = scoped("AC1.", "AC2.", text);
+  const b = s?.value;
+  if (!s || !b || b.length < 64 || b.length > 64 + 256) return null;
   try {
     const card: MemberCard = {
       key: toB64u(b.subarray(0, 32)),
@@ -96,7 +93,7 @@ export function parseCard(text: string): Scoped<MemberCard> | null {
     };
     const name = fromUtf8(b.subarray(64)).trim();
     if (name) card.name = name.slice(0, 64);
-    return { value: card, groupId };
+    return s.groupId ? { value: card, groupId: s.groupId } : { value: card };
   } catch {
     return null;
   }
@@ -148,6 +145,6 @@ const EMOJI = [
 
 /** Five emojis from the card's hash, for both sides to compare. */
 export function fingerprint(card: MemberCard): string {
-  const h = digest(concat(utf8("agora/v2/fingerprint"), fromB64u(card.key), fromB64u(card.box)));
+  const h = sha256(concat(utf8("agora/v1/fingerprint"), fromB64u(card.key), fromB64u(card.box)));
   return Array.from(h.subarray(0, 5), (b) => EMOJI[b % EMOJI.length]).join(" ");
 }
