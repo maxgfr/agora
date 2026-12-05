@@ -9,17 +9,17 @@ boxes) is not read anymore.
 
 ## Primitives
 
-| Use | Primitive | From |
-| --- | --- | --- |
-| Boxes (group keys, vouch requests) | pqbox sealed box, suite `pqbox-max`: ML-KEM-1024 + ECDH P-384 hybrid KEM, HKDF-SHA-256, XChaCha20-Poly1305 | pqbox |
-| Event encryption, device lock | pqbox AEAD: XChaCha20-Poly1305, random 192-bit nonce | pqbox |
-| Key derivation | HKDF-SHA-256 | pqbox |
-| Ids, signed messages, fingerprints | SHA-256 | pqbox |
-| Member keys, vouches, ring signatures | ristretto255 (RFC 9496), SHA-512 | `@noble/curves`, `@noble/hashes` |
-| Hash to group | `hash_to_ristretto255` (RFC 9380), per-purpose DST | `@noble/curves` |
-| Blind tickets | BLS on BLS12-381, signatures in G1 (48 bytes), keys in G2 (96 bytes) | `@noble/curves` |
-| Device lock key | Argon2id, `passwordDeriveKey` (lock version 0x02: m = 64 MiB, t = 3, p = 1; 16-byte salt) | pqbox |
-| Relay events | Nostr NIP-01 (secp256k1 Schnorr, one throwaway key per event) | `@noble/curves` |
+| Use                                   | Primitive                                                                                                  | From                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Boxes (group keys, vouch requests)    | pqbox sealed box, suite `pqbox-max`: ML-KEM-1024 + ECDH P-384 hybrid KEM, HKDF-SHA-256, XChaCha20-Poly1305 | pqbox                            |
+| Event encryption, device lock         | pqbox AEAD: XChaCha20-Poly1305, random 192-bit nonce                                                       | pqbox                            |
+| Key derivation                        | HKDF-SHA-256                                                                                               | pqbox                            |
+| Ids, signed messages, fingerprints    | SHA-256                                                                                                    | pqbox                            |
+| Member keys, vouches, ring signatures | ristretto255 (RFC 9496), SHA-512                                                                           | `@noble/curves`, `@noble/hashes` |
+| Hash to group                         | `hash_to_ristretto255` (RFC 9380), per-purpose DST                                                         | `@noble/curves`                  |
+| Blind tickets                         | BLS on BLS12-381, signatures in G1 (48 bytes), keys in G2 (96 bytes)                                       | `@noble/curves`                  |
+| Device lock key                       | Argon2id, `passwordDeriveKey` (lock version 0x02: m = 64 MiB, t = 3, p = 1; 16-byte salt)                  | pqbox                            |
+| Relay events                          | Nostr NIP-01 (secp256k1 Schnorr, one throwaway key per event)                                              | `@noble/curves`                  |
 
 pqbox has no ring signatures and no blind signatures, so those stay on `@noble`. Nostr imposes
 secp256k1.
@@ -80,11 +80,11 @@ random `s_i`, `c_{i+1} = H_s(D, H, I, m, s_iG + c_iP_i, s_iH + c_iI)`; `s_π = �
 Signature: `I ‖ c_0 ‖ s_0 ‖ … ‖ s_{n-1}` (`32·(n+2)` bytes). Verification recomputes the chain
 from `c_0` and checks it closes. Tags:
 
-| Event | Tag |
-| --- | --- |
+| Event                       | Tag                                                              |
+| --------------------------- | ---------------------------------------------------------------- |
 | `poll`, `action` (creation) | `"agora/v1/tag/create:" ‖ nonce` (fresh: creating is unlinkable) |
-| `vote` | `"agora/v1/tag/vote:" ‖ groupId ‖ pollId` |
-| `pledge` | `"agora/v1/tag/pledge:" ‖ groupId ‖ actionId` |
+| `vote`                      | `"agora/v1/tag/vote:" ‖ groupId ‖ pollId`                        |
+| `pledge`                    | `"agora/v1/tag/pledge:" ‖ groupId ‖ actionId`                    |
 
 **Blind tickets.** `M = hash_to_G1(groupId ‖ memberKey, DST = "AGORA-V1-TICKET_BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_")`.
 The requester picks `r`, sends `r·M`; the organizer returns `sk·r·M`; the requester computes
@@ -173,12 +173,12 @@ QR codes or text, each prefixed and base64url (`gid` is the 16-byte group id, so
 knows which group a code is for; version 1 ticket codes have no `gid` and are still read; cards
 before `AC3.` named an X25519 key and are refused):
 
-| Code | Content |
-| --- | --- |
-| `AC3.` card | `gid ‖ key ‖ box ‖ utf8(name)` (`box`: SHA-256 of the pqbox KEM key) |
-| `AT2.` ticket request | `gid ‖ r·M` (48 bytes) |
-| `AS2.` ticket answer | `gid ‖ sk·r·M` (48 bytes) |
-| `AO2.` organizer key | `gid ‖ BLS secret` (32 bytes) |
+| Code                  | Content                                                              |
+| --------------------- | -------------------------------------------------------------------- |
+| `AC3.` card           | `gid ‖ key ‖ box ‖ utf8(name)` (`box`: SHA-256 of the pqbox KEM key) |
+| `AT2.` ticket request | `gid ‖ r·M` (48 bytes)                                               |
+| `AS2.` ticket answer  | `gid ‖ sk·r·M` (48 bytes)                                            |
+| `AO2.` organizer key  | `gid ‖ BLS secret` (32 bytes)                                        |
 
 ## Transport
 
