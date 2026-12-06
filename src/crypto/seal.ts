@@ -22,7 +22,6 @@ import {
   decrypt,
   encrypt,
   hkdfSha256,
-  kemEncapsulate,
   kemKeygen,
   open as openBox,
   seal as sealBox,
@@ -158,7 +157,8 @@ export function boxKeyPair(): BoxKeyPair {
 export function isBoxKey(pub: Uint8Array): boolean {
   if (pub.length !== BOX_KEY_LEN) return false;
   try {
-    kemEncapsulate(pub);
+    // Validate the recipient through the default sealed-box API, not raw KEM.
+    sealBox(pub, new Uint8Array());
     return true;
   } catch {
     return false;
