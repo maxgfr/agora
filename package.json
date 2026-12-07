@@ -20,7 +20,7 @@
     "@noble/hashes": "2.4.0",
     "@preact/signals": "2.11.4",
     "jsqr": "1.4.0",
-    "pqbox": "^1.2.1",
+    "pqbox": "^1.4.0",
     "preact": "11.2.0",
     "uqr": "0.1.3"
   },
