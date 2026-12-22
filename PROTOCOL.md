@@ -196,9 +196,8 @@ admission needs.
 
    A member is tied to the group if they are a root, or came with a ticket or password, or if
    `max(1, need - 1)` members already tied, other than the target, vouched for them (in the admission
-   or in a `vouch` event that has not seen the motion). Someone let in by one member alone needs
-   another's vouch, or to be named as a voucher by someone tied; when the target is a root, being
-   named that way ties anyone, starting from the ring.
+   or in a `vouch` event that has not seen the motion), or if someone tied names them as a voucher,
+   starting from the ring. For someone let in by one member alone, that member's vouch is not enough.
    - Motions against a root are judged first, then by id. If members of a ring no longer stand
      once the motions already passed are applied, as many "yes" are set aside.
 5. **Late members.** A member outside the ring of a motion that passed, whose admission has not

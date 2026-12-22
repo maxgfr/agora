@@ -297,6 +297,25 @@ describe("an expelled member", () => {
     expect(v.polls[0]).toMatchObject({ passed: true, omitted: 0 });
   });
 
+  test("cannot use what devices vouch for by themselves while the motion is open", async () => {
+    const c = await club(["carol", "dan"]);
+    const id = c.motion("bob", "ada", ["ada", "bob", "carol", "dan"], {
+      at: 4 * HOUR,
+      closes: 6 * HOUR,
+      yes: ["bob", "carol", "dan"],
+    });
+    // Let in by ada alone, as if from the start: honest devices witness them, and say when.
+    for (let i = 0; i < 5; i++) {
+      const name = `f${i}`;
+      await c.join(name, ["ada"], HOUR + 1 + i, { seen: [], of: c.keys("ada") });
+      const known: Known = { seen: [id], auto: true };
+      c.add(createVouchEvent(c.g, c.me("carol"), c.me(name).card, 5 * HOUR, known));
+    }
+    const v = await sameInEveryOrder(c);
+    expect(names(v)).toEqual(["bob", "carol", "dan"]);
+    expect(v.polls[0]).toMatchObject({ passed: true, needed: 3 });
+  });
+
   test("an invented crowd cannot expel the others with a motion from before either", async () => {
     const c = await withoutAda(["dan"]);
     await c.join("f0", ["ada"], HOUR + 1, { seen: [], of: c.keys("ada") });

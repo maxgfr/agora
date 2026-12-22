@@ -300,8 +300,7 @@ export function buildRoster(input: RosterInput): Roster {
         // Let in by everyone in a one-member group: that member's word alone is not enough.
         if (s.need === 1) for (const b of s.backers) speak.delete(b);
         const tied = speak.size >= Math.max(1, s.need - 1);
-        const byName = named.has(k) && (roots.has(m.target) || s.need === 1);
-        if (!tied && !byName) continue;
+        if (!tied && !named.has(k)) continue;
         out.add(k);
         rest.delete(k);
         grew = true;
