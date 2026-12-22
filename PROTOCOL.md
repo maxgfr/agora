@@ -94,7 +94,10 @@ The requester picks `r`, sends `r·M`; the organizer returns `sk·r·M`; the req
 
 All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url.
 
-- `genesis {name, about, policy: {vouches, issuers[]}, founder: card, boxKey, sig: pop}`
+- `genesis {name, about, policy: {vouches, issuers[]}, founder: card, boxKey, sig: pop}`. `t` is
+  `"genesis"` (first membership rules) or `"genesis/2"` (second rules, every new group). A client
+  that only knows the first rules cannot parse the second, and keeps "looking for the group"
+  instead of computing another roster.
 - `request {to, box, sig: pop}` — a newcomer asks the member whose card `box` is `to` to vouch:
   `box = boxSeal(member's boxKey, JSON {card}, "agora/v1/request:" ‖ groupId)`; `sig` is the newcomer's pop
   signature, checked by the recipient against the key inside the box (nobody else can check it,
@@ -103,11 +106,13 @@ All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url
   `p` (12 symbols of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, ~59 bits) stands for the key
   `keyPairFromSeed("agora/v1/pass-key:" ‖ groupId ‖ p)`; only the public keys are listed, signed
   by the organizer (BLS, DST `AGORA-V1-ISSUER_…`)
-- `vouch {for: card, by, sig: vouch}` — a vouch published for the newcomer's device to collect
-- `admit {member: card, boxKey, vouches: [{by, sig}], ticket?: {issuer, sig}, pass?: {batch, sig}, sig: pop}`
+- `vouch {for: card, by, seen?, of?, auto?, sig: vouch}` — a vouch published for the newcomer's device to collect
+- `rules {rules: 2, members[], excluded: [{key, at}], by, sig: pop}` — the founder moves a group
+  made under the first rules to the second (see "Folding")
+- `admit {member: card, boxKey, vouches: [{by, sig, seen?, of?, auto?}], ticket?: {issuer, sig}, pass?: {batch, sig}, seen?, sig: pop}`
   — `pass.sig` is an LSAG over the batch's keys, tag `"agora/v1/tag/pass:" ‖ groupId ‖ batch`,
   message `SHA-256("agora/v2/pass" ‖ groupId ‖ key ‖ box)`: its key image spends the password
-- `poll {q, options[2..20], multi, closes, ring[], nonce, exclude?, sig: LSAG(create)}`
+- `poll {q, options[2..20], multi, closes, ring[], nonce, exclude?, seen?, sig: LSAG(create)}`
 - `vote {poll, choice[], seq, sig: LSAG(vote)}`
 - `action {title, details, threshold, closes, ring[], nonce, sig: LSAG(create)}`
 - `pledge {action, on, seq, sig: LSAG(pledge)}`
@@ -118,7 +123,12 @@ key, a pseudonym. The KEM public key itself (`boxKey`, a 1,671-byte `pqbox-max` 
 for a QR code, so it is published once, in the member's `genesis` or `admit`, which is valid only
 if `SHA-256(boxKey) = card.box` and pqbox parses `boxKey` as a `pqbox-max` KEM public key. A vouch
 signs `SHA-256("agora/v2/vouch" ‖ groupId ‖ key ‖ box ‖ name)`, so it commits to the KEM key
-through its digest.
+through its digest. Under the second rules it signs what the voucher knew as well:
+`SHA-256("agora/v3/vouch" ‖ groupId ‖ key ‖ box ‖ name ‖ canonical({auto?, of?, seen}))`.
+
+`seen` is the sorted list of the motions to exclude that the author knew of, open or passed (at most
+256). `of` is the sorted list of every member's key, given only while the group has fewer members
+than an admission needs vouches. `auto` (`true`) says the voucher's device gave the vouch, not the voucher.
 
 ## Boxes
 
@@ -132,8 +142,13 @@ sealing its digest in front of the data; `boxOpen` refuses a box whose digest di
 
 ## Folding
 
-Every device folds the events whose signatures check, deterministically
-(`src/model/group.ts`):
+Every device folds the events whose signatures check, deterministically. There are two sets of
+membership rules. The genesis says which one a group follows: the invitation pins its id, so
+nobody can claim the other.
+
+### First rules (`genesis`)
+
+Kept as they were, so that older groups read the same (`src/model/group.ts`):
 
 1. The genesis named by the invitation sets the policy; its founder is the first member.
 2. Admissions, polls, actions and key events are replayed in time order (polls, actions and keys
@@ -153,6 +168,63 @@ Every device folds the events whose signatures check, deterministically
    a rekey for a larger group is several `key` events with the same `kid`, read together.
    After an exclusion, the first online member publishes a new key boxed to the remaining
    members; members admitted later get the current key in further `key` events.
+
+### Second rules (`genesis/2`, or after a `rules` event)
+
+`src/model/roster.ts`. The set of events decides, never the order they came in; and no rule
+trusts the date of an admission or of a motion. `q = max(2, k)` is the number of vouches an
+admission needs.
+
+1. **Roots**: the founder, or the `members` of the `rules` event.
+2. **Admission.** An `admit` counts if its key is new, was never excluded, and it carries
+   - `q` vouches of members, at least `k` of them without `auto`; or
+   - fewer than `q`, all with the same `of`, whose authors are exactly `of`, and `of` holds every
+     root (once the admission says it has seen an exclusion pass: every member of that motion's
+     ring still in); or
+   - a ticket, or an unspent entry password. A password claimed by two keys belongs to the one in
+     the ring of a motion that passed, else to the earliest.
+
+   Vouches without `seen` count only in a group moved by a `rules` event.
+3. **A vouch by an excluded member** counts only for keys in the ring of the motion that excluded
+   them.
+4. **A motion** (`poll` with `exclude`) is judged against the group as its author knew it: the
+   motions in its `seen` that closed before its `ts` and passed are applied first. It passes at `closes` if
+   - its target and its whole ring are members then, and
+   - option 0 has more than half of the members **it concerns**: its target, its ring, and every
+     other member, except those whose admission (the newcomer or a voucher) has _seen_ the motion,
+     and those only the target ties to the group.
+
+   A member is tied to the group if they are a root, or came with a ticket or password, or if
+   `max(1, need - 1)` members already tied, other than the target, vouched for them (in the admission
+   or in a `vouch` event that has not seen the motion). Someone let in by one member alone needs
+   another's vouch, or to be named as a voucher by someone tied; when the target is a root, being
+   named that way ties anyone, starting from the ring.
+   - Motions against a root are judged first, then by id. If members of a ring no longer stand
+     once the motions already passed are applied, as many "yes" are set aside.
+5. **Late members.** A member outside the ring of a motion that passed, whose admission has not
+   seen it, stays a member if the rest of the rules say so, but gets no group key by itself: a
+   member has to give it to them (an ordinary `key` event). Until then their own `key` events are
+   ignored. Being in the ring of a later motion that passed settles it too.
+6. Votes, pledges, polls and actions count as under the first rules, and a poll stays readable if
+   the admission of someone in its ring stops counting later.
+7. Keys: as under the first rules; and a key first boxed to someone excluded, by a member who did
+   not know it yet, is replaced.
+
+**What a device does.** A member's device adds `seen` to what it signs. It gives `of` to one
+newcomer at a time. Where `k = 1`, a second member's device vouches by itself for a newcomer a
+member vouched for (`auto`): the first vouch lets the person in, the second witnesses it. It does the same for
+members let in by someone who was alone. A newcomer's device ignores a vouch naming a motion it has
+never seen.
+
+**Moving an older group.** The founder publishes a `rules` event with the roster and the
+exclusions as the first rules give them. From then on nothing under the first rules changes the
+roster: an older motion that had not taken effect is judged by rule 4, an older admission by rule
+2. Polls, votes, actions and keys are read as before. A device that was there before the move refuses it if the
+founder was excluded, and then follows the first `rules` event it saw; a device that joins later follows the
+earliest. Two such events are shown as a warning, and stop automatic keys.
+
+A client that only knows the first rules ignores `rules` events and vouches with `seen`: it keeps
+reading the group, without the members admitted since nor the polls whose ring holds them.
 
 ## Device lock
 
@@ -188,3 +260,7 @@ before `AC3.` named an X25519 key and are refused):
   topic, over Nostr and WebTorrent trackers; the lower random tag sends a WebRTC offer, the other
   answers, each sealed with the link key. Over the data channel: `{have: [wireId]}`,
   `{want: [wireId]}`, `{wires: [sealed]}`, and new events are pushed as they come.
+- **Anonymous events** (`poll`, `vote`, `action`, `pledge`) of this device go to relays only. Once a
+  relay took one (`OK`), and 20 to 120 seconds later, peers may hear of it; until a relay does, it is
+  sent again whenever one comes online. With relays turned off, peers are the only way out and get
+  it at once.

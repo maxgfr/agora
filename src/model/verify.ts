@@ -59,6 +59,7 @@ export function plan(
     const sig = fromB64u(ev.sig);
     switch (ev.t) {
       case "genesis":
+      case "genesis/2":
         return (
           schnorrVerify(DOMAIN.pop, fromB64u(ev.founder.key), msg, sig) &&
           boxKeyOk(ev.founder, ev.boxKey)
@@ -67,13 +68,16 @@ export function plan(
         // Its signer is inside the box: the recipient checks it (session.ts), nobody else can.
         return true;
       case "vouch":
-        return schnorrVerify(DOMAIN.vouch, fromB64u(ev.by), vouchMessage(groupId, ev.for), sig);
+        return schnorrVerify(DOMAIN.vouch, fromB64u(ev.by), vouchMessage(groupId, ev.for, ev), sig);
+      case "rules":
+        return schnorrVerify(DOMAIN.pop, fromB64u(ev.by), msg, sig);
       case "admit": {
         if (!schnorrVerify(DOMAIN.pop, fromB64u(ev.member.key), msg, sig)) return false;
         if (!boxKeyOk(ev.member, ev.boxKey)) return false;
-        const vm = vouchMessage(groupId, ev.member);
-        for (const v of ev.vouches)
+        for (const v of ev.vouches) {
+          const vm = vouchMessage(groupId, ev.member, v);
           if (!schnorrVerify(DOMAIN.vouch, fromB64u(v.by), vm, fromB64u(v.sig))) return false;
+        }
         if (ev.ticket) {
           const t = ev.ticket;
           if (!verifyTicket(fromB64u(t.sig), groupId, fromB64u(ev.member.key), fromB64u(t.issuer)))

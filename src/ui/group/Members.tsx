@@ -188,12 +188,89 @@ function via(view: GroupView, m: MemberView): string {
   return t("viaVouch", { names: m.vouchedBy.map((k) => memberName(view, k)).join(", ") });
 }
 
+/** An older group: what its rules allow, and for its founder, the way out. */
+function RulesNotice(props: { s: GroupSession; view: GroupView }): JSX.Element | null {
+  const { s, view } = props;
+  const { busy, error, run } = useAction();
+  if (view.forked)
+    return (
+      <p class="error" role="alert">
+        {t("forkedRules")}
+      </p>
+    );
+  if (view.rules === 2) return null;
+  const founder = view.genesis?.founder.key === s.me.card.key;
+  return (
+    <section class="card stack" data-testid="old-rules">
+      <h2>{t("oldRulesTitle")}</h2>
+      <p class="hint">{t(founder ? "oldRulesFounder" : "oldRulesMember")}</p>
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      {founder && (
+        <button
+          type="button"
+          class="btn"
+          disabled={busy}
+          data-testid="new-rules"
+          onClick={() => void run(() => s.moveToSecondRules())}
+        >
+          {t("useNewRules")}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Members an exclusion did not know of: someone who knows them gives them the key. */
+function LateMembers(props: { s: GroupSession; view: GroupView }): JSX.Element | null {
+  const { s, view } = props;
+  const { busy, error, run } = useAction();
+  if (view.lateMembers.length === 0 || !view.currentKey) return null;
+  return (
+    <section class="card stack" data-testid="late-members">
+      <h2>{t("lateTitle")}</h2>
+      <p class="hint">{t("lateHint")}</p>
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      <ul class="list-plain stack">
+        {view.lateMembers.map((m) => (
+          <li key={m.key} class="stack-tight">
+            <p class="person">
+              <span class="person-name">{m.name ?? t("unnamed")}</span>
+              <span class="fingerprint">{fingerprint(m)}</span>
+            </p>
+            <span class="hint small">{via(view, m)}</span>
+            {m.key !== s.me.card.key && (
+              <button
+                type="button"
+                class="btn btn-small"
+                disabled={busy}
+                onClick={() => void run(() => s.giveKey(m.key))}
+              >
+                {t("giveKey", { name: m.name ?? t("unnamed") })}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Members(props: { s: GroupSession; view: GroupView }): JSX.Element {
   const { s, view } = props;
   const { busy, error, run } = useAction();
   const motionOpen = (key: string) => view.polls.some((p) => p.poll.exclude === key && !p.closed);
   return (
     <div class="stack">
+      <RulesNotice s={s} view={view} />
+      <LateMembers s={s} view={view} />
       {view.policy && view.policy.vouches > 0 && <Requests s={s} />}
       <AddPeople s={s} view={view} />
       {view.policy && view.policy.issuers.length > 0 && <TicketDesk s={s} view={view} />}

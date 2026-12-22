@@ -12,6 +12,10 @@
  *  action   a collective action: it is on once `threshold` members pledge
  *  pledge   an anonymous "I'm in" (or a withdrawal) under the action's tag
  *  key      a new group key (or a known one) boxed to members' pqbox KEM keys
+ *  rules    the founder moves an older group to the second membership rules
+ *
+ * Membership has two sets of rules (see PROTOCOL.md, "Folding"). A group's genesis says which:
+ * `genesis` the first, `genesis/2` the second. A `rules` event moves an older group to the second.
  *
  * Every signature covers the group id and the canonical JSON of the event
  * without its `sig`, so nothing can be replayed into another group.
@@ -32,6 +36,10 @@ export const MAX_KEY_BOXES = 12;
 const MAX_REQUEST_BOX = 4096;
 /** How far ahead of a poll's own clock the admissions it relies on may be. */
 export const SKEW_MS = 5 * 60_000;
+/** Motions an event may say it has seen. */
+export const MAX_SEEN = 256;
+/** Under the second rules, one member's word is never enough once there are two. */
+export const MIN_VOUCHES = 2;
 
 /**
  * A member's card, small enough for a QR code. The member's pqbox KEM public key (1,671 bytes)
@@ -55,7 +63,8 @@ export interface Policy {
 }
 
 export interface Genesis {
-  t: "genesis";
+  /** `genesis/2`: the second membership rules (a client that only knows the first reads nothing). */
+  t: "genesis" | "genesis/2";
   ts: number;
   name: string;
   about: string;
@@ -67,6 +76,32 @@ export interface Genesis {
 }
 
 export interface Vouch {
+  by: string;
+  sig: string;
+  /** Second rules: the motions to exclude the voucher knew of, sorted ids. Signed. */
+  seen?: string[];
+  /**
+   * Second rules, only while the group has fewer members than an admission needs vouches: every
+   * member there was, sorted. All of them have to vouch, each naming the same list. Signed.
+   */
+  of?: string[];
+  /** Second rules: given by the voucher's device, not by the voucher. It never lets in alone. */
+  auto?: true;
+}
+
+/**
+ * The founder moves a group made under the first rules to the second. It fixes the roster the
+ * second rules start from: nothing dated earlier can change it anymore.
+ */
+export interface RulesEvent {
+  t: "rules";
+  ts: number;
+  rules: 2;
+  /** Sorted, unique keys of the members at that point. */
+  members: string[];
+  /** Members excluded before that point, sorted by key. */
+  excluded: { key: string; at: number }[];
+  /** The founder's key. */
   by: string;
   sig: string;
 }
@@ -94,6 +129,9 @@ export interface VouchEvent {
   by: string;
   /** The vouch signature (over `vouchMessage`), the same one an admission carries. */
   sig: string;
+  seen?: string[];
+  of?: string[];
+  auto?: true;
 }
 
 /**
@@ -124,6 +162,8 @@ export interface Admit {
   ticket?: { issuer: string; sig: string };
   /** An entry password: its batch, and a ring signature over the batch's keys. */
   pass?: { batch: string; sig: string };
+  /** Second rules: the motions to exclude the newcomer knew of, sorted ids. */
+  seen?: string[];
   sig: string;
 }
 
@@ -137,8 +177,10 @@ export interface Poll {
   /** Members allowed to vote: sorted, unique ristretto keys. */
   ring: string[];
   nonce: string;
-  /** A motion to exclude this member key: option 0 is "yes", passed by a majority of the ring. */
+  /** A motion to exclude this member key: option 0 is "yes". */
   exclude?: string;
+  /** Second rules, motions only: the other motions its author knew of, sorted ids. */
+  seen?: string[];
   sig: string;
 }
 
@@ -199,12 +241,15 @@ export type AgoraEvent =
   | Vote
   | Action
   | Pledge
-  | KeyEvent;
+  | KeyEvent
+  | RulesEvent;
 export type EventType = AgoraEvent["t"];
 
 /** Events readable by anyone holding the invitation (so newcomers can join). */
 export const CONTROL: ReadonlySet<EventType> = new Set([
   "genesis",
+  "genesis/2",
+  "rules",
   "request",
   "passes",
   "vouch",
@@ -237,8 +282,26 @@ export function signedMessage(groupId: Uint8Array, ev: AgoraEvent): Bytes {
   return digest(concat(utf8("agora/v2/event"), groupId, utf8(canonical(body))));
 }
 
-/** What a voucher signs: the newcomer's keys and name, in this group. */
-export function vouchMessage(groupId: Uint8Array, card: MemberCard): Bytes {
+/**
+ * What a voucher signs: the newcomer's keys and name, in this group. Under the second rules, also
+ * what the voucher knew: the motions seen, and the whole roster while it is that small.
+ */
+export function vouchMessage(
+  groupId: Uint8Array,
+  card: MemberCard,
+  known: { seen?: string[]; of?: string[]; auto?: true } = {},
+): Bytes {
+  if (known.seen !== undefined)
+    return digest(
+      concat(
+        utf8("agora/v3/vouch"),
+        groupId,
+        fromB64u(card.key),
+        fromB64u(card.box),
+        utf8(card.name ?? ""),
+        utf8(canonical({ auto: known.auto, of: known.of, seen: known.seen })),
+      ),
+    );
   return digest(
     concat(
       utf8("agora/v2/vouch"),
@@ -336,6 +399,24 @@ function isRing(v: unknown): v is string[] {
   return true;
 }
 
+/** Sorted, unique event ids. */
+function isSeen(v: unknown): v is string[] | undefined {
+  if (v === undefined) return true;
+  if (!Array.isArray(v) || v.length > MAX_SEEN) return false;
+  return v.every(
+    (id, i) =>
+      typeof id === "string" && /^[0-9a-f]{32}$/.test(id) && (i === 0 || (v[i - 1] as string) < id),
+  );
+}
+
+/** What a vouch says its voucher knew: nothing comes without `seen`, or it would not be signed. */
+function isKnown(v: Record<string, unknown>): boolean {
+  if (!isSeen(v.seen)) return false;
+  if (v.auto !== undefined && (v.auto !== true || v.of !== undefined || v.seen === undefined))
+    return false;
+  return v.of === undefined || (v.seen !== undefined && isRing(v.of));
+}
+
 function isChoice(v: unknown, multi: boolean, options: number): v is number[] {
   if (!Array.isArray(v) || v.length === 0 || v.length > options) return false;
   if (!multi && v.length !== 1) return false;
@@ -351,7 +432,8 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
   if (!isObj(raw) || !isInt(raw.ts) || typeof raw.sig !== "string" || !isBin(raw.sig)) return null;
   const e = raw;
   switch (e.t) {
-    case "genesis": {
+    case "genesis":
+    case "genesis/2": {
       const p = e.policy;
       if (!isText(e.name, MAX_NAME, 1) || !isText(e.about) || !isCard(e.founder)) return null;
       if (!isBin(e.boxKey, BOX_KEY_LEN)) return null;
@@ -365,13 +447,15 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
       if (fromB64u(e.box).length > MAX_REQUEST_BOX) return null;
       return raw as unknown as RequestEvent;
     case "vouch":
-      if (!isCard(e.for) || !isKey(e.by) || !isBin(e.sig, 64)) return null;
+      if (!isCard(e.for) || !isKey(e.by) || !isBin(e.sig, 64) || !isKnown(e)) return null;
       return raw as unknown as VouchEvent;
     case "admit": {
       if (!isCard(e.member) || !Array.isArray(e.vouches) || e.vouches.length > MAX_MEMBERS)
         return null;
       if (!isBin(e.boxKey, BOX_KEY_LEN)) return null;
-      if (!e.vouches.every((v) => isObj(v) && isKey(v.by) && isBin(v.sig, 64))) return null;
+      if (!e.vouches.every((v) => isObj(v) && isKey(v.by) && isBin(v.sig, 64) && isKnown(v)))
+        return null;
+      if (!isSeen(e.seen)) return null;
       const t = e.ticket;
       if (t !== undefined && !(isObj(t) && isBin(t.issuer, 96) && isBin(t.sig, 48))) return null;
       const ps = e.pass;
@@ -394,6 +478,7 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
       if (!isRing(e.ring) || !isBin(e.nonce, 16)) return null;
       if (e.exclude !== undefined && (!isKey(e.exclude) || e.options.length !== 2 || e.multi))
         return null;
+      if (!isSeen(e.seen)) return null;
       return raw as unknown as Poll;
     }
     case "vote":
@@ -414,6 +499,19 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
         return null;
       if (!e.boxes.every((b) => isObj(b) && isKey(b.to) && isBin(b.box))) return null;
       return raw as unknown as KeyEvent;
+    case "rules": {
+      if (e.rules !== 2 || !isKey(e.by) || !isRing(e.members) || !isBin(e.sig, 64)) return null;
+      const x = e.excluded;
+      if (!Array.isArray(x) || x.length > MAX_MEMBERS) return null;
+      const ok = x.every(
+        (m, i) =>
+          isObj(m) &&
+          isKey(m.key) &&
+          isInt(m.at) &&
+          (i === 0 || (x[i - 1] as { key: string }).key < m.key),
+      );
+      return ok ? (raw as unknown as RulesEvent) : null;
+    }
     default:
       return null;
   }

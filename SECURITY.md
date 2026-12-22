@@ -11,21 +11,37 @@
 | Members are real people                                    | Admission requires `k` vouches from current members, or a blind ticket from an organizer of the group.                                                                                                                                                                                                                                                       |
 | Asking a member                                            | A newcomer types the member's pseudonym, and the form never says whether it exists (a request always reads as sent): the app never shows the member list to non-members (though anyone holding the link could read the admissions and their names). The request is boxed to that member, so other holders of the link see neither who asks nor whom.         |
 | The organizer cannot link a ticket to a vote               | An entry password is proven with a ring signature over its whole batch: the organizer, who knows whom they gave which password, cannot tell which one was used. A scanned ticket is a blind BLS signature: the organizer never sees the member key it certifies. Either way the admission is published after a random delay.                                 |
-| Excluded members lose access                               | An exclusion removes the key from future rings and is followed by a new group key boxed to the remaining members only. It holds against a member who then plays by the rules, see "Membership is not tamper-proof" below.                                                                                                                                    |
+| Excluded members lose access                               | An exclusion removes the key from future rings and is followed by a new group key boxed to the remaining members only. It takes more than half of the members, whatever ring the motion's author chose, and fixes the roster: nothing dated from before brings the person back.                                                                              |
 | Keys at rest                                               | Optional passphrase lock of the profile on the device: pqbox derives a key from the passphrase with Argon2id at pqbox's default costs (64 MiB, 3 passes, 1 lane, run in a worker), then encrypts with pqbox AEAD (XChaCha20-Poly1305). The costs are fixed by the lock's format version (raising them means a new version), never read from the stored data. |
 | The page itself                                            | Strict CSP (`script-src 'self'`, no inline script or style), Trusted Types, frame busting, a service worker that checks the SHA-256 of every cached file.                                                                                                                                                                                                    |
 
 ## What it does not protect
 
-- **Membership is not tamper-proof against a member who modifies the app.** The author of an
-  exclusion motion chooses the ring that votes on it, and only a majority of that ring is asked
-  for: a motion whose ring holds one member passes with that member's vote. Admission dates are
-  claimed by their authors: an excluded member can date a vouch before the exclusion to come back
-  under a new key, and receives the group key again. Until the protocol changes, trust the
-  members you admit, and start a new group to be sure of leaving someone out.
-- **Members you are connected to may learn your votes.** A vote goes out first over the direct
-  connections you have open, and those same connections carry events you sign as yourself. The
-  ring signature hides you from everyone else, not from a modified client at the other end.
+- **Two members who modify the app can still weigh on the roster.** Under the current rules one
+  person alone can neither expel anyone, nor come back or undo their exclusion by backdating
+  anything (see "Folding" in PROTOCOL.md). But dates are only claims, and two members acting
+  together satisfy the rule that two people stand behind each newcomer: an expelled member helped by one who stayed
+  can invent members from before the exclusion, enough of them to deny it its majority. Asking
+  for more vouches asks for more accomplices.
+- **Whoever can let people in alone can outvote the others.** Where one vouch is enough, one member can
+  invent members until they are the majority, then exclude anyone; so can an organizer. The founder always can:
+  they had the group to themselves at first, and can claim to have let people in back then. Ask for two
+  vouches or more, look at who vouched for whom in the Members tab, and exclude such a member in time:
+  once they are out, the people only they stand behind count for nothing.
+- **A motion counts the members there were when it was made**, as those who joined since say so. One
+  that stays open for long can be decided by few.
+- **Dormant members count.** A motion needs more than half of the members, those who left without
+  a word included. A group most of whom are gone can no longer exclude anyone.
+- **Groups made with the first rules** keep them until their founder moves them (Members tab).
+  Until then, one member alone can expel anyone and an expelled member can come back. The move
+  rests on the founder's word: a founder expelled later can sign another one. Devices that followed the first keep it and
+  warn; someone who joins afterwards cannot tell which is right. To be sure of
+  leaving a founder out of such a group, start a new one.
+- **Timing can still point at a voter.** Relays get anonymous events first, each under a key used once, and
+  members you are connected to only hear of them from there. A relay still sees the IP address an event came
+  from, and a member who watches the relays can compare the moment a vote appears with who is online: with
+  few people online, that says a lot. With relays turned off in the settings, votes go straight to
+  the members connected to you, who can tell they are yours.
 - **Organizers are trusted in ticket mode.** An organizer can sign tickets for keys they control
   and create fake members. The members list shows how many came in with a ticket, and the
   organizer's desk counts tickets signed, so a group can compare with the people it knows.

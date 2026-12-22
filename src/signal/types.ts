@@ -20,6 +20,8 @@ export interface TransportHandlers {
   /** A raw (still sealed) envelope arrived on `topic`. */
   onEnvelope(wire: string, topic: Uint8Array): void;
   onStatus(status: TransportStatus): void;
+  /** A relay said it took this envelope of ours (only with `freshKeys`). */
+  onAccepted?(wire: string): void;
 }
 
 /**

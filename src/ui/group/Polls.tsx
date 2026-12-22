@@ -222,6 +222,12 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
         {pv.poll.exclude && <span class="badge badge-warn">{t("motion")}</span>}
         <h2 data-testid="poll-title">{pollTitle(view, pv)}</h2>
         {pv.poll.exclude && <p class="hint">{t("motionHint")}</p>}
+        {pv.needed !== undefined && !pv.closed && (
+          <p class="hint" data-testid="motion-needs">
+            {t("motionNeeds", { n: pv.needed })}
+          </p>
+        )}
+        {!!pv.omitted && <p class="notice">{t("motionOmits", { n: pv.omitted })}</p>}
         <p class="tile-meta">
           <span data-testid="voters">{t("voters", { n: pv.voters, m: pv.poll.ring.length })}</span>
           <span>·</span>
@@ -298,7 +304,7 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
         )}
         <Results pv={pv} />
         <p class="hint small">{t("ringNote", { n: pv.poll.ring.length })}</p>
-        {pv.poll.ring.length < pv.rosterSize && (
+        {!pv.poll.exclude && pv.poll.ring.length < pv.rosterSize && (
           <p class="notice">{t("ringPartial", { n: pv.poll.ring.length, m: pv.rosterSize })}</p>
         )}
       </article>

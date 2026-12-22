@@ -85,7 +85,7 @@ export class NostrTransport implements SignalTransport {
   private readonly since: (topicHex: string) => number;
   private readonly freshKeys: boolean;
   /** Ids of what we published, so a relay echoing them back is ignored. */
-  private readonly mine = new Set<string>();
+  private readonly mine = new Map<string, string>();
 
   constructor(
     urls: string[],
@@ -176,6 +176,9 @@ export class NostrTransport implements SignalTransport {
       const tag = ev.tags?.find((t) => t[0] === "t")?.[1];
       const topic = tag ? this.topics.get(tag) : undefined;
       if (topic) this.handlers.onEnvelope(ev.content, topic);
+    } else if (msg[0] === "OK" && msg[2] === true) {
+      const wire = this.mine.get(String(msg[1]));
+      if (wire !== undefined) this.handlers.onAccepted?.(wire);
     } else if (msg[0] === "OK" && msg[2] === false) {
       r.detail = `rejected: ${String(msg[3] ?? "")}`.slice(0, 120);
       this.emit();
@@ -204,8 +207,8 @@ export class NostrTransport implements SignalTransport {
     const sk = this.freshKeys ? schnorr.utils.randomSecretKey() : this.sk;
     const ev = signEvent(sk, wire, [["t", toHex(topic)]], this.kind);
     if (this.freshKeys) {
-      this.mine.add(ev.id);
-      if (this.mine.size > 4096) this.mine.delete(this.mine.values().next().value as string);
+      this.mine.set(ev.id, wire);
+      if (this.mine.size > 4096) this.mine.delete(this.mine.keys().next().value as string);
     }
     const frame = JSON.stringify(["EVENT", ev]);
     let sent = false;

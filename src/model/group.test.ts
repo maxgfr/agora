@@ -36,7 +36,7 @@ const HOUR = 3_600_000;
 
 const recipient = (m: Me) => ({ box: m.card.box, boxKey: m.boxKey });
 
-/** A group in memory: events, verification, fold. */
+/** A group made under the first rules, in memory: events, verification, fold. */
 function world(policy: Policy, t0 = 1_000_000) {
   const g = groupKeys(randomBytes(32));
   const founder = newMe("ada");
@@ -46,7 +46,9 @@ function world(policy: Policy, t0 = 1_000_000) {
     events.set(id, ev);
     return id;
   };
-  const genesisId = add(createGenesis(g, founder, { name: "Club", about: "", policy }, t0));
+  const genesisId = add(
+    createGenesis(g, founder, { name: "Club", about: "", policy, rules: 1 }, t0),
+  );
   const view = async (me: Me = founder, now = t0 + 10 * HOUR) => {
     const valid = await new Verifier(g.groupId).run(events);
     return fold(g, genesisId, events, valid, me, now);

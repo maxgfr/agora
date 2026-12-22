@@ -9,6 +9,10 @@
  * organizers. A poll or action counts if its whole ring was made of members
  * when it was created. A motion to exclude takes effect when it closes with
  * "yes" from more than half of its ring.
+ *
+ * Those are the first membership rules, kept as they were for groups made with
+ * them. Groups made since, and groups their founder moved, use the second
+ * rules: see ./roster.ts.
  */
 import { keyImage } from "../crypto/ristretto";
 import { boxOpen, type GroupKeys, keyId } from "../crypto/seal";
@@ -21,16 +25,19 @@ import {
   boxContext,
   type Genesis,
   type KeyEvent,
+  MAX_SEEN,
   type MemberCard,
   type PassBatch,
   type Pledge,
   type Policy,
   type Poll,
   pledgeTag,
+  type RulesEvent,
   SKEW_MS,
   type Vote,
   voteTag,
 } from "./events";
+import { buildRoster, type Motion, type Verdict, votesNeeded } from "./roster";
 
 export interface MemberView extends MemberCard {
   /** The member's pqbox KEM public key (checked against the card's `box`). */
@@ -40,6 +47,8 @@ export interface MemberView extends MemberCard {
   issuer?: string;
   admittedAt: number;
   excludedAt?: number;
+  /** Let in by one member alone, and nobody else's word ties them to the group yet. */
+  unwitnessed?: boolean;
 }
 
 export interface PollView {
@@ -53,6 +62,9 @@ export interface PollView {
   mine?: { choice: number[]; seq: number };
   /** For a motion to exclude: whether it passed (once closed). */
   passed?: boolean;
+  /** For a motion: "yes" votes it takes, and how many members its ring leaves out. */
+  needed?: number;
+  omitted?: number;
 }
 
 export interface ActionView {
@@ -82,6 +94,17 @@ export interface GroupView {
   needsRekey: boolean;
   /** Members missing the current key (admitted after the last rekey). */
   needsGrant: MemberView[];
+  /** Members an exclusion did not know of, without a key since: a member has to decide. */
+  lateMembers: MemberView[];
+  /** The membership rules in force. */
+  rules: 1 | 2;
+  /** The `rules` event an older group moved with; the founder signed several if `forked`. */
+  rulesId?: string;
+  forked: boolean;
+  /** Motions to exclude that are open or passed: what a new event says it has seen. */
+  motions: string[];
+  /** Every motion known, whatever became of it. */
+  knownMotions: ReadonlySet<string>;
   /** The current key, when it is not the link key. */
   currentKey?: Bytes;
   /** Entry password batches from the group's organizers. */
@@ -126,6 +149,8 @@ export function fold(
   now = Date.now(),
   /** Our key images by tag, kept across folds (each costs a hash to the curve and a product). */
   images: Map<string, string> = new Map(),
+  /** For a group made under the first rules: the `rules` event this device follows (null: none). */
+  follow?: string | null,
 ): GroupView {
   const myImage = (kind: string, id: string, tag: Uint8Array): string => {
     const k = `${kind}:${id}`;
@@ -147,10 +172,16 @@ export function fold(
     writeKey: g.linkKey,
     needsRekey: false,
     needsGrant: [],
+    lateMembers: [],
+    rules: 1,
+    forked: false,
+    motions: [],
+    knownMotions: new Set(),
     passBatches: [],
   };
   const genesis = events.get(genesisId);
-  if (genesis?.t !== "genesis" || !valid.has(genesisId)) return view;
+  if (genesis?.t !== "genesis" && genesis?.t !== "genesis/2") return view;
+  if (!valid.has(genesisId)) return view;
   view.genesis = genesis;
   view.policy = genesis.policy;
   const policy = genesis.policy;
@@ -159,8 +190,11 @@ export function fold(
   const votes = new Map<string, [string, Vote][]>();
   const pledges = new Map<string, [string, Pledge][]>();
   const items: Item[] = [];
+  const moves: [string, RulesEvent][] = [];
   for (const [id, ev] of events) {
     if (!valid.has(id)) continue;
+    if (ev.t === "rules" && ev.by === genesis.founder.key && ev.members.includes(ev.by))
+      moves.push([id, ev]);
     if (ev.t === "vote") {
       const list = votes.get(ev.poll) ?? [];
       list.push([id, ev]);
@@ -176,6 +210,18 @@ export function fold(
       items.push({ at: ev.ts + SKEW_MS, id, ev });
   }
   items.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  // The second rules: from the genesis, or from the point the founder fixed.
+  moves.sort(([ia, a], [ib, b]) => a.ts - b.ts || (ia < ib ? -1 : 1));
+  const move =
+    genesis.t === "genesis/2" || follow === null
+      ? undefined
+      : (moves.find(([id]) => id === follow) ?? moves[0]);
+  view.rules = genesis.t === "genesis/2" || move ? 2 : 1;
+  if (move) {
+    view.rulesId = move[0];
+    view.forked = moves.length > 1;
+  }
 
   const roster = new Map<string, MemberView>();
   const batches = new Map<string, PassBatchView>();
@@ -224,54 +270,182 @@ export function fold(
   const validPolls: { id: string; poll: Poll; rosterSize: number }[] = [];
   const validActions: { id: string; action: Action; rosterSize: number }[] = [];
   const keyEvents: { id: string; ev: KeyEvent }[] = [];
+  const verdicts = new Map<string, Verdict>();
+  /** Members an exclusion did not know of, whom nobody gave a key since. */
+  const late = new Set<string>();
 
-  for (const it of items) {
-    applyMotions(Math.min(it.at, now));
-    const ev = it.ev;
-    if (ev.t === "admit") {
-      const key = ev.member.key;
-      if (roster.has(key) || burned.has(key)) continue;
-      const members = current();
-      const vouchers = [...new Set(ev.vouches.map((v) => v.by))].filter(
-        (k) => k !== key && isMember(k, ev.ts),
-      );
-      const need = Math.min(policy.vouches, members.length);
-      const byVouch = policy.vouches > 0 && need > 0 && vouchers.length >= need;
-      const byTicket = !!ev.ticket && policy.issuers.includes(ev.ticket.issuer);
-      // An entry password: from a batch of the group's organizers, never used before.
-      const pb = ev.pass ? batches.get(ev.pass.batch) : undefined;
-      const passImage = ev.pass ? imageOf(ev.pass.sig) : "";
-      const byPass = !!pb && !pb.spent.has(passImage);
-      if (!byVouch && !byTicket && !byPass) continue;
-      if (!byVouch && !byTicket && pb) {
-        pb.spent.add(passImage);
-        pb.used++;
+  const replaySecond = () => {
+    const from = move?.[1];
+    const admits: [string, Admit][] = [];
+    const known: Motion[] = [];
+    for (const it of items) {
+      if (it.ev.t === "admit") admits.push([it.id, it.ev]);
+      else if (it.ev.t === "passes" && policy.issuers.includes(it.ev.issuer))
+        batches.set(it.id, { id: it.id, batch: it.ev, used: 0, spent: new Set() });
+      else if (it.ev.t === "poll" && it.ev.exclude) {
+        // One that already took effect under the first rules is in the roster the move fixed.
+        if (from?.excluded.some((x) => x.key === (it.ev as Poll).exclude)) continue;
+        const yes = tallyPoll(it.id, it.ev).counts[0] ?? 0;
+        known.push({ id: it.id, poll: it.ev, target: it.ev.exclude, yes });
       }
-      const m: MemberView = {
-        ...ev.member,
-        boxKey: ev.boxKey,
-        via: byVouch ? "vouch" : "ticket",
-        vouchedBy: byVouch ? vouchers : [],
-        admittedAt: ev.ts,
-      };
-      if (!byVouch && ev.ticket) m.issuer = ev.ticket.issuer;
-      else if (!byVouch && !byTicket && pb) m.issuer = pb.batch.issuer;
-      roster.set(key, m);
-    } else if (ev.t === "passes") {
-      if (policy.issuers.includes(ev.issuer))
-        batches.set(it.id, { id: it.id, batch: ev, used: 0, spent: new Set() });
-    } else if (ev.t === "poll" || ev.t === "action") {
-      if (!ev.ring.every((k) => isMember(k, ev.ts))) continue;
-      const rosterSize = current().length;
-      if (ev.t === "poll") {
-        validPolls.push({ id: it.id, poll: ev, rosterSize });
-        if (ev.exclude) motions.push({ at: ev.closes, id: it.id, poll: ev });
-      } else validActions.push({ id: it.id, action: ev, rosterSize });
-    } else if (ev.t === "key") {
-      if (isMember(ev.by, ev.ts)) keyEvents.push({ id: it.id, ev });
     }
-  }
-  applyMotions(now);
+    const vouches = [];
+    for (const [id, ev] of events) if (ev.t === "vouch" && valid.has(id)) vouches.push(ev);
+    const passImage = (a: Admit) => {
+      if (!a.pass || !batches.has(a.pass.batch)) return undefined;
+      return `${a.pass.batch}:${imageOf(a.pass.sig)}`;
+    };
+    const r = buildRoster({
+      roots: from ? from.members : [genesis.founder.key],
+      burned: new Set(from?.excluded.map((x) => x.key)),
+      policy,
+      admits,
+      vouches,
+      motions: known,
+      passImage,
+      oldVouches: !!from,
+      now,
+    });
+    // Who the people of the first rules are: their admission says, whether or not it would count.
+    const first = new Map<string, Admit>();
+    for (const [, a] of admits) if (!first.has(a.member.key)) first.set(a.member.key, a);
+    const viewOf = (key: string): MemberView => {
+      const s = r.standings.get(key) ?? r.ever.get(key);
+      if (key === genesis.founder.key)
+        return {
+          ...genesis.founder,
+          boxKey: genesis.boxKey,
+          via: "founder",
+          vouchedBy: [],
+          admittedAt: genesis.ts,
+        };
+      const a = s?.admit ?? first.get(key);
+      if (!a) return { key, box: "", boxKey: "", via: "vouch", vouchedBy: [], admittedAt: 0 };
+      const by = s?.via === "vouch" ? s.backers : a.vouches.map((v) => v.by);
+      const m: MemberView = {
+        ...a.member,
+        boxKey: a.boxKey,
+        via: by.length ? "vouch" : "ticket",
+        vouchedBy: by,
+        admittedAt: a.ts,
+      };
+      const issuer = a.ticket?.issuer ?? (a.pass && batches.get(a.pass.batch)?.batch.issuer);
+      if (!by.length && issuer) m.issuer = issuer;
+      return m;
+    };
+    for (const { key, at } of from?.excluded ?? [])
+      roster.set(key, { ...viewOf(key), excludedAt: at });
+    for (const key of r.standings.keys()) {
+      const m = viewOf(key);
+      const at = r.excluded.get(key);
+      if (at !== undefined) m.excludedAt = at;
+      const s = r.standings.get(key);
+      if (
+        s?.need === 1 &&
+        !vouches.some(
+          (v) => v.for.key === key && !s.backers.includes(v.by) && r.standings.has(v.by),
+        )
+      )
+        m.unwitnessed = true;
+      roster.set(key, m);
+    }
+    for (const at of [...r.excluded.values(), ...(from?.excluded ?? []).map((x) => x.at)])
+      lastExclusion = Math.max(lastExclusion, at);
+    for (const k of r.late) late.add(k);
+    for (const [id, v] of r.verdicts) verdicts.set(id, v);
+    for (const [, a] of admits) {
+      const pb = a.pass ? batches.get(a.pass.batch) : undefined;
+      const image = a.pass ? imageOf(a.pass.sig) : "";
+      if (!pb || pb.spent.has(image) || !(r.ever.has(a.member.key) || roster.has(a.member.key)))
+        continue;
+      pb.spent.add(image);
+      pb.used++;
+    }
+    view.knownMotions = new Set(verdicts.keys());
+    const rank = (id: string) => (verdicts.get(id)?.passed ? 1 : 0);
+    view.motions = known
+      .filter((m) => rank(m.id) || (now < m.poll.closes && verdicts.get(m.id)?.sound))
+      .sort((a, b) => rank(b.id) - rank(a.id) || b.yes - a.yes || (a.id < b.id ? -1 : 1))
+      .slice(0, MAX_SEEN)
+      .map((m) => m.id)
+      .sort();
+
+    // A poll made before someone's admission stopped counting stays readable.
+    const wasMember = (key: string, at: number) =>
+      roster.has(key) ? isMember(key, at) : r.ever.has(key);
+    for (const { id, ev } of items) {
+      if (ev.t === "poll" || ev.t === "action") {
+        if (!ev.ring.every((k) => wasMember(k, ev.ts))) continue;
+        let rosterSize = 0;
+        for (const m of roster.values())
+          if (m.admittedAt <= ev.ts + SKEW_MS && isMember(m.key, ev.ts)) rosterSize++;
+        if (ev.t === "poll") validPolls.push({ id, poll: ev, rosterSize });
+        else validActions.push({ id, action: ev, rosterSize });
+      } else if (ev.t === "key" && isMember(ev.by, ev.ts)) keyEvents.push({ id, ev });
+    }
+    // A late member's own keys count only once somebody gave them the group's: otherwise they
+    // could have everyone write with a key of theirs.
+    keyEvents.sort((a, b) => a.ev.ts - b.ev.ts || (a.id < b.id ? -1 : 1));
+    const given = new Set<string>();
+    const counted = keyEvents.filter(({ ev }) => {
+      const by = roster.get(ev.by) as MemberView;
+      if (late.has(ev.by) && !given.has(by.box)) return false;
+      if (ev.ts > lastExclusion) for (const b of ev.boxes) given.add(b.to);
+      return true;
+    });
+    keyEvents.splice(0, keyEvents.length, ...counted);
+    for (const key of late) if (given.has((roster.get(key) as MemberView).box)) late.delete(key);
+  };
+
+  if (view.rules === 2) replaySecond();
+  else
+    for (const it of items) {
+      applyMotions(Math.min(it.at, now));
+      const ev = it.ev;
+      if (ev.t === "admit") {
+        const key = ev.member.key;
+        if (roster.has(key) || burned.has(key)) continue;
+        const members = current();
+        const vouchers = [...new Set(ev.vouches.map((v) => v.by))].filter(
+          (k) => k !== key && isMember(k, ev.ts),
+        );
+        const need = Math.min(policy.vouches, members.length);
+        const byVouch = policy.vouches > 0 && need > 0 && vouchers.length >= need;
+        const byTicket = !!ev.ticket && policy.issuers.includes(ev.ticket.issuer);
+        // An entry password: from a batch of the group's organizers, never used before.
+        const pb = ev.pass ? batches.get(ev.pass.batch) : undefined;
+        const passImage = ev.pass ? imageOf(ev.pass.sig) : "";
+        const byPass = !!pb && !pb.spent.has(passImage);
+        if (!byVouch && !byTicket && !byPass) continue;
+        if (!byVouch && !byTicket && pb) {
+          pb.spent.add(passImage);
+          pb.used++;
+        }
+        const m: MemberView = {
+          ...ev.member,
+          boxKey: ev.boxKey,
+          via: byVouch ? "vouch" : "ticket",
+          vouchedBy: byVouch ? vouchers : [],
+          admittedAt: ev.ts,
+        };
+        if (!byVouch && ev.ticket) m.issuer = ev.ticket.issuer;
+        else if (!byVouch && !byTicket && pb) m.issuer = pb.batch.issuer;
+        roster.set(key, m);
+      } else if (ev.t === "passes") {
+        if (policy.issuers.includes(ev.issuer))
+          batches.set(it.id, { id: it.id, batch: ev, used: 0, spent: new Set() });
+      } else if (ev.t === "poll" || ev.t === "action") {
+        if (!ev.ring.every((k) => isMember(k, ev.ts))) continue;
+        const rosterSize = current().length;
+        if (ev.t === "poll") {
+          validPolls.push({ id: it.id, poll: ev, rosterSize });
+          if (ev.exclude) motions.push({ at: ev.closes, id: it.id, poll: ev });
+        } else validActions.push({ id: it.id, action: ev, rosterSize });
+      } else if (ev.t === "key") {
+        if (isMember(ev.by, ev.ts)) keyEvents.push({ id: it.id, ev });
+      }
+    }
+  if (view.rules === 1) applyMotions(now);
   view.passBatches = [...batches.values()];
 
   for (const m of roster.values())
@@ -291,7 +465,12 @@ export function fold(
       const mine = latest.get(myImage("vote", id, voteTag(g.groupId, id)));
       if (mine) pv.mine = { choice: mine.choice, seq: mine.seq };
     }
-    if (poll.exclude && pv.closed) pv.passed = (counts[0] ?? 0) * 2 > poll.ring.length;
+    if (poll.exclude) {
+      const verdict = verdicts.get(id);
+      pv.needed = verdict?.needed ?? votesNeeded(poll.ring.length);
+      pv.omitted = verdict?.omitted.length ?? 0;
+      if (pv.closed) pv.passed = verdict?.passed ?? (counts[0] ?? 0) >= pv.needed;
+    }
     view.polls.push(pv);
   }
   view.polls.sort((a, b) => b.poll.ts - a.poll.ts);
@@ -337,8 +516,21 @@ export function fold(
       }
     }
   }
+  view.lateMembers = view.members.filter((m) => late.has(m.key));
   // The group's current key: the newest key event made after the last exclusion.
   const after = keyEvents.filter((k) => k.ev.ts > lastExclusion);
+  // Boxed, by someone who did not know of an exclusion yet, to a person who is out: no good.
+  if (view.rules === 2) {
+    const out = new Set<string>();
+    for (const m of roster.values()) if (m.excludedAt !== undefined) out.add(m.box);
+    const makers = new Map<string, string>();
+    for (const { ev } of keyEvents) if (!makers.has(ev.kid)) makers.set(ev.kid, ev.by);
+    const spoiled = new Set<string>();
+    for (const { ev } of keyEvents)
+      if (makers.get(ev.kid) === ev.by && ev.boxes.some((b) => out.has(b.to))) spoiled.add(ev.kid);
+    for (let i = after.length - 1; i >= 0; i--)
+      if (spoiled.has((after[i] as (typeof after)[number]).ev.kid)) after.splice(i, 1);
+  }
   const latest = after[after.length - 1];
   if (lastExclusion >= 0 && !latest) view.needsRekey = true;
   if (latest) {
@@ -347,7 +539,8 @@ export function fold(
     if (key) view.currentKey = key;
     const covered = new Set<string>();
     for (const { ev } of after) if (ev.kid === kid) for (const b of ev.boxes) covered.add(b.to);
-    view.needsGrant = view.members.filter((m) => !covered.has(m.box));
+    const without = view.members.filter((m) => !covered.has(m.box) && m.boxKey);
+    view.needsGrant = without.filter((m) => !late.has(m.key));
   }
   return view;
 }

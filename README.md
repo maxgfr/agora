@@ -38,7 +38,7 @@ or the organizer sees who voted what. agora keeps both properties at once:
   until it closes. The ring of possible voters is frozen when the poll is created.
 - **Collective actions**: "I'm in if at least N members are." Commitments are anonymous and
   counted once each; everyone sees when the threshold is reached, nobody sees who committed.
-- **Exclusion** by a motion: a poll that excludes a member if more than half of its ring votes
+- **Exclusion** by a motion: a poll that excludes a member if more than half of the members vote
   yes. The group key is then replaced and boxed to the remaining members only.
 - **Sync without a server**: sealed events are stored on public **Nostr relays** (they only see an
   opaque tag and ciphertext), and devices online at the same time also sync **peer to peer over

@@ -36,7 +36,7 @@ const fr = {
     "C'est ce qui garantit qu'il y a une vraie personne derrière chaque voix. Vous pouvez activer les deux.",
   byVouch: "Parrainage",
   byVouchHint:
-    "Un nouveau venu entre quand {k} membres se portent garants de lui (en personne, en scannant son code). Tant que le groupe compte moins de {k} membres, tous doivent le parrainer.",
+    "Un nouveau venu entre quand {k} membres se portent garants de lui (en personne, en scannant son code). Tant que le groupe compte moins de {k} membres, tous doivent le parrainer. Avec 1, l'appareil d'un deuxième membre confirme tout seul.",
   vouchCount: "Parrains requis",
   byTicket: "Mots de passe d'entrée (organisateur)",
   byTicketHint:
@@ -53,6 +53,8 @@ const fr = {
   tabPolls: "Sondages",
   tabActions: "Actions",
   tabMembers: "Membres",
+  waitingRelay:
+    "{n} envoi(s) anonyme(s) en attente d'un relais (jamais directement à un membre : il saurait de qui ils viennent)",
   relaysOnline: "Relais connectés",
   relaysOffline: "Relais hors ligne",
   peers: "{n} pair(s) en direct",
@@ -121,11 +123,14 @@ const fr = {
   notInRing: "Vous n'étiez pas membre à la création de ce sondage.",
   ringNote:
     "Électeurs possibles : {n} membres, fixés à la création. Chaque voix porte une signature d'anneau : elle prouve qu'elle vient de l'un d'eux, une seule fois, sans dire lequel.",
+  motionNeeds: "Il faut {n} oui pour qu'elle passe (plus de la moitié des membres).",
+  motionOmits:
+    "Attention : cette motion laisse de côté {n} membre(s). Ils comptent quand même dans la majorité.",
   ringPartial: "Attention : ce sondage n'inclut que {n} des {m} membres de l'époque.",
   motion: "Motion d'exclusion",
   motionAbout: "Exclure {name} ?",
   motionHint:
-    "Adoptée si plus de la moitié des électeurs votent oui avant la clôture. La personne exclue ne pourra plus voter ni lire ce qui suit.",
+    "Adoptée si plus de la moitié des membres votent oui avant la clôture. La personne exclue ne pourra plus voter ni lire ce qui suit.",
   passed: "Adoptée",
   rejected: "Rejetée",
   yes: "Oui",
@@ -159,6 +164,18 @@ const fr = {
   viaVouch: "parrainé par {names}",
   viaTicket: "entré avec un ticket",
   you: "vous",
+  lateTitle: "À confirmer",
+  lateHint:
+    "Ces personnes sont membres, mais la dernière exclusion ne les connaissait pas : elles ont pu entrer en même temps, ou quelqu'un a pu antidater leur entrée. Elles ne reçoivent pas la clé du groupe tant qu'un membre ne la leur donne pas.",
+  giveKey: "Donner la clé à {name}",
+  oldRulesTitle: "Règles de vote à mettre à jour",
+  oldRulesFounder:
+    "Ce groupe suit les premières règles : une personne seule peut y faire exclure quelqu'un, et un exclu peut revenir. Vérifiez la liste des membres ci-dessous, puis passez aux nouvelles règles. Rien n'est perdu ; les membres dont l'application n'est pas à jour ne verront plus les nouveaux venus.",
+  oldRulesMember:
+    "Ce groupe suit les premières règles : une personne seule peut y faire exclure quelqu'un, et un exclu peut revenir. Seul son fondateur peut le faire passer aux nouvelles.",
+  useNewRules: "Passer aux nouvelles règles",
+  forkedRules:
+    "Le fondateur a signé deux listes de membres différentes. Ne vous fiez plus à ce groupe : créez-en un nouveau.",
   excludedMembers: "Membres exclus",
   proposeExclusion: "Proposer l'exclusion",
   // Invite
@@ -319,7 +336,7 @@ const en: Dict = {
     "This is what makes sure a real person stands behind each vote. You can turn on both.",
   byVouch: "Vouching",
   byVouchHint:
-    "A newcomer gets in once {k} members vouch for them (in person, by scanning their code). While the group has fewer than {k} members, all of them must vouch.",
+    "A newcomer gets in once {k} members vouch for them (in person, by scanning their code). While the group has fewer than {k} members, all of them must vouch. With 1, a second member's device confirms by itself.",
   vouchCount: "Vouches needed",
   byTicket: "Entry passwords (organizer)",
   byTicketHint:
@@ -334,6 +351,8 @@ const en: Dict = {
   tabPolls: "Polls",
   tabActions: "Actions",
   tabMembers: "Members",
+  waitingRelay:
+    "{n} anonymous event(s) waiting for a relay (never sent straight to a member, who would know whose they are)",
   relaysOnline: "Relays connected",
   relaysOffline: "Relays offline",
   peers: "{n} live peer(s)",
@@ -399,11 +418,13 @@ const en: Dict = {
   notInRing: "You were not a member when this poll was created.",
   ringNote:
     "Possible voters: {n} members, fixed when the poll was created. Each vote carries a ring signature: it proves it comes from one of them, only once, without saying which.",
+  motionNeeds: "It takes {n} yes to pass (more than half of the members).",
+  motionOmits: "Note: this motion leaves out {n} member(s). They still count towards the majority.",
   ringPartial: "Note: this poll only includes {n} of the {m} members at the time.",
   motion: "Motion to exclude",
   motionAbout: "Exclude {name}?",
   motionHint:
-    "Passes if more than half of the voters vote yes before it closes. The excluded person can no longer vote nor read what follows.",
+    "Passes if more than half of the members vote yes before it closes. The excluded person can no longer vote nor read what follows.",
   passed: "Passed",
   rejected: "Rejected",
   yes: "Yes",
@@ -435,6 +456,18 @@ const en: Dict = {
   viaVouch: "vouched for by {names}",
   viaTicket: "joined with a ticket",
   you: "you",
+  lateTitle: "To confirm",
+  lateHint:
+    "These people are members, but the last exclusion did not know of them: they may have come in at the same time, or someone may have backdated their entry. They do not get the group's key until a member gives it to them.",
+  giveKey: "Give the key to {name}",
+  oldRulesTitle: "Voting rules to update",
+  oldRulesFounder:
+    "This group follows the first rules: one person alone can have someone excluded, and an excluded person can come back. Check the members below, then move to the new rules. Nothing is lost; members whose app is not up to date will no longer see newcomers.",
+  oldRulesMember:
+    "This group follows the first rules: one person alone can have someone excluded, and an excluded person can come back. Only its founder can move it to the new ones.",
+  useNewRules: "Move to the new rules",
+  forkedRules:
+    "The founder signed two different lists of members. Do not trust this group anymore: start a new one.",
   excludedMembers: "Excluded members",
   proposeExclusion: "Propose exclusion",
   inviteTitle: "Invitation link",

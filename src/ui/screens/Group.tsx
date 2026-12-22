@@ -19,6 +19,7 @@ function Status(props: { s: GroupSession }): JSX.Element {
   const relays = props.s.relays.value;
   const peers = props.s.peers.value;
   const verifying = props.s.verifying.value;
+  const waiting = props.s.waiting.value;
   const online = relays?.state === "online";
   return (
     <p class="status-line" data-testid="status">
@@ -26,6 +27,7 @@ function Status(props: { s: GroupSession }): JSX.Element {
       <span>{online ? t("relaysOnline") : t("relaysOffline")}</span>
       {peers > 0 && <span>· {t("peers", { n: peers })}</span>}
       {verifying && <span>· {t("verifying", verifying)}</span>}
+      {waiting > 0 && !online && <span>· {t("waitingRelay", { n: waiting })}</span>}
     </p>
   );
 }

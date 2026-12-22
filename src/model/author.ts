@@ -28,6 +28,7 @@ import {
   passTag,
   pledgeTag,
   type RequestEvent,
+  type RulesEvent,
   requestContext,
   signedMessage,
   type Vote,
@@ -72,11 +73,11 @@ export function newMe(name?: string): Me {
 export function createGenesis(
   g: GroupKeys,
   me: Me,
-  opts: { name: string; about: string; policy: Policy },
+  opts: { name: string; about: string; policy: Policy; rules?: 1 | 2 },
   now = Date.now(),
 ): Genesis {
   const ev: Genesis = {
-    t: "genesis",
+    t: opts.rules === 1 ? "genesis" : "genesis/2",
     ts: now,
     name: opts.name,
     about: opts.about,
@@ -90,11 +91,46 @@ export function createGenesis(
 }
 
 /** A member's signature admitting `card` (shown to them as a QR code or a link). */
-export function vouchFor(g: GroupKeys, voucher: Me, card: MemberCard): Vouch {
+export function vouchFor(g: GroupKeys, voucher: Me, card: MemberCard, known: Known = {}): Vouch {
+  const k: Known = {};
+  if (known.seen) k.seen = [...known.seen].sort();
+  if (known.seen && known.of) k.of = [...known.of].sort();
+  if (known.seen && known.auto) k.auto = true;
   return {
     by: voucher.card.key,
-    sig: toB64u(schnorrSign(DOMAIN.vouch, voucher.sign.secret, vouchMessage(g.groupId, card))),
+    sig: toB64u(schnorrSign(DOMAIN.vouch, voucher.sign.secret, vouchMessage(g.groupId, card, k))),
+    ...k,
   };
+}
+
+/** What a voucher knows, signed with the vouch under the second rules. */
+export interface Known {
+  seen?: string[];
+  of?: string[];
+  auto?: true;
+}
+
+/** The founder moves an older group to the second rules, from the roster given. */
+export function createRules(
+  g: GroupKeys,
+  me: Me,
+  members: readonly string[],
+  excluded: readonly { key: string; at: number }[],
+  now = Date.now(),
+): RulesEvent {
+  const ev: RulesEvent = {
+    t: "rules",
+    ts: now,
+    rules: 2,
+    members: [...members].sort(),
+    excluded: excluded
+      .map(({ key, at }) => ({ key, at }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)),
+    by: me.card.key,
+    sig: "",
+  };
+  ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
+  return ev;
 }
 
 /** Asks the member `to` to vouch for us (only they can open it). */
@@ -115,9 +151,9 @@ export function createVouchEvent(
   voucher: Me,
   card: MemberCard,
   now = Date.now(),
+  known: Known = {},
 ): VouchEvent {
-  const v = vouchFor(g, voucher, card);
-  return { t: "vouch", ts: now, for: card, by: v.by, sig: v.sig };
+  return { t: "vouch", ts: now, for: card, ...vouchFor(g, voucher, card, known) };
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +236,7 @@ export function createAdmit(
     vouches: Vouch[];
     ticket?: { issuer: string; sig: string };
     pass?: { batch: string; sig: string };
+    seen?: string[];
   },
   now = Date.now(),
 ): Admit {
@@ -213,6 +250,7 @@ export function createAdmit(
   };
   if (proof.ticket) ev.ticket = proof.ticket;
   if (proof.pass) ev.pass = proof.pass;
+  if (proof.seen) ev.seen = [...proof.seen].sort();
   ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
   return ev;
 }
@@ -234,7 +272,14 @@ export function createPoll(
   g: GroupKeys,
   me: Me,
   ring: string[],
-  opts: { q: string; options: string[]; multi: boolean; closes: number; exclude?: string },
+  opts: {
+    q: string;
+    options: string[];
+    multi: boolean;
+    closes: number;
+    exclude?: string;
+    seen?: string[];
+  },
   now = Date.now(),
 ): Poll {
   const ev: Poll = {
@@ -249,6 +294,7 @@ export function createPoll(
     sig: "",
   };
   if (opts.exclude) ev.exclude = opts.exclude;
+  if (opts.exclude && opts.seen) ev.seen = [...opts.seen].sort();
   ev.sig = toB64u(
     ringSign(
       signedMessage(g.groupId, ev),

@@ -5,7 +5,7 @@ import { serveApp } from "../../test/serve";
 import { schnorrSign } from "../crypto/ristretto";
 import { boxSeal } from "../crypto/seal";
 import type { SignalConfig } from "../signal/mux";
-import { createRequest } from "./author";
+import { createRequest, createRules } from "./author";
 import { inviteFragment, parseInvite } from "./codes";
 import { DOMAIN, type RequestEvent, requestContext, signedMessage } from "./events";
 import { foundGroup, type GroupRecord, GroupSession, joinRecord, type NetOptions } from "./session";
@@ -34,7 +34,14 @@ function device(record: GroupRecord, net: Partial<NetOptions> = {}) {
   const s = new GroupSession(
     record,
     store,
-    { signal: relayOnly, iceServers: [], rtc: FakePC, maintenanceDelay: () => 10, ...net },
+    {
+      signal: relayOnly,
+      iceServers: [],
+      rtc: FakePC,
+      maintenanceDelay: () => 10,
+      peerDelay: () => 10,
+      ...net,
+    },
     { onRecord: (r) => void r },
   );
   return { s, store };
@@ -412,3 +419,186 @@ test("joining now (skipping the delay) keeps the password's proof", async () => 
   expect(b.s.record.pendingAdmit).toBeUndefined();
   for (const d of [a, b]) d.s.close();
 }, 20_000);
+
+/** Bob is let in by Ada; then what each did goes to the other by hand (no network). */
+async function pair(rules: 1 | 2, vouches = 1) {
+  const { record, genesis } = foundGroup({
+    name: "Pair",
+    about: "",
+    vouches,
+    organizer: false,
+    memberName: "ada",
+    rules,
+  });
+  const inv = {
+    secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+    genesisId: record.genesisId,
+  };
+  const all: ReturnType<typeof device>[] = [];
+  const sync = async () => {
+    for (const from of all)
+      for (const to of all)
+        if (from !== to)
+          for (const w of await from.store.wires(record.id)) await to.s.ingest(w, true);
+    await new Promise((r) => setTimeout(r, 50));
+  };
+  const join = async (name: string, by: typeof all) => {
+    const d = device(joinRecord(inv, name), { offline: true });
+    await d.s.start();
+    all.push(d);
+    await sync();
+    for (const v of by) await v.s.vouch(d.s.me.card);
+    await sync();
+    return d;
+  };
+  const a = device(record, { offline: true });
+  await a.s.start();
+  await a.s.publish(genesis);
+  all.push(a);
+  const b = await join("bob", [a]);
+  await until(() => !!b.s.view.value?.me);
+  await sync();
+  return { a, b, all, sync, join, close: () => all.forEach((d) => void d.s.close()) };
+}
+const members = (d: ReturnType<typeof device>) => d.s.view.value?.members.map((m) => m.name).join();
+
+test("one vouch is enough where the group says so: another member's device witnesses it", async () => {
+  const w = await pair(2);
+  const c = await w.join("carol", [w.a]);
+  // Ada's word alone does not let her in, whatever the group's size when it is dated.
+  expect(c.s.view.value?.me).toBeUndefined();
+  expect(c.s.vouchesNeeded()).toBe(2);
+  await w.b.s.maintain();
+  await w.sync();
+  await w.sync();
+  for (const d of w.all) expect(members(d)).toBe("ada,bob,carol");
+  // Bob was let in by Ada alone: Carol's device witnesses him, once.
+  await c.s.maintain();
+  await w.sync();
+  expect(w.a.s.view.value?.members.some((m) => m.unwitnessed)).toBe(false);
+  const before = (await c.store.wires(c.s.record.id)).length;
+  for (const d of w.all) await d.s.maintain();
+  expect((await c.store.wires(c.s.record.id)).length).toBe(before);
+  w.close();
+});
+
+test("where two vouches are asked for, no device gives one by itself", async () => {
+  const w = await pair(2, 2);
+  const c = await w.join("carol", [w.a]);
+  await w.b.s.maintain();
+  await w.sync();
+  expect(c.s.view.value?.me).toBeUndefined();
+  await w.b.s.vouch(c.s.me.card);
+  await w.sync();
+  await w.sync();
+  expect(members(w.a)).toBe("ada,bob,carol");
+  w.close();
+});
+
+test("a founder alone lets one person in at a time", async () => {
+  const w = await pair(2);
+  const alone = foundGroup({ name: "x", about: "", vouches: 1, organizer: false, memberName: "a" });
+  const a = device(alone.record, { offline: true });
+  await a.s.start();
+  await a.s.publish(alone.genesis);
+  const first = await a.s.vouch(w.a.s.me.card);
+  const second = await a.s.vouch(w.b.s.me.card);
+  const of = (id: string) => {
+    const ev = (a.s as unknown as { events: Map<string, { of?: string[] }> }).events.get(id);
+    return ev?.of;
+  };
+  expect(of(first)).toEqual([a.s.me.card.key]);
+  expect(of(second)).toBeUndefined();
+  a.s.close();
+  w.close();
+});
+
+test("an older group keeps its rules until its founder moves it; everyone follows", async () => {
+  const w = await pair(1);
+  const c = await w.join("carol", [w.a]);
+  await w.sync();
+  expect(members(w.b)).toBe("ada,bob,carol");
+  await w.b.s.createPoll({
+    q: "Before?",
+    options: ["x", "y"],
+    multi: false,
+    closes: Date.now() + 60_000,
+  });
+  await w.sync();
+  await expect(w.b.s.moveToSecondRules()).rejects.toThrow("only the founder");
+  await w.a.s.moveToSecondRules();
+  await w.sync();
+  for (const d of w.all) {
+    expect(d.s.view.value?.rules).toBe(2);
+    expect(d.s.record.rules).toBe(d.s.view.value?.rulesId as string);
+    expect(members(d)).toBe("ada,bob,carol");
+    expect(d.s.view.value?.polls.map((p) => p.poll.q)).toEqual(["Before?"]);
+  }
+  // A second move by the founder is shown, and changes nothing here.
+  const other = createRules(w.a.s.g, w.a.s.me, [w.a.s.me.card.key], [], 1000);
+  await w.a.s.publish(other);
+  await w.sync();
+  expect(c.s.view.value).toMatchObject({ forked: true, rules: 2 });
+  expect(members(c)).toBe("ada,bob,carol");
+  w.close();
+});
+
+test("a vote reaches relays before any peer, and waits for one", async () => {
+  const bus = new MemoryBus();
+  const both: Partial<NetOptions> = {
+    factory: bus.factory(),
+    rtc: FakePC,
+    peerDelay: () => 60_000,
+  };
+  const { record, genesis } = foundGroup({
+    name: "Relay first",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "a",
+  });
+  const inv = {
+    secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+    genesisId: record.genesisId,
+  };
+  // Ada's relay is down; Bob has none. They are connected to each other.
+  const down = `ws://localhost:1/relay`;
+  const cfg = (relays: string[]): SignalConfig => ({
+    nostr: { enabled: relays.length > 0, relays },
+    torrent: { enabled: false, trackers: [] },
+  });
+  const a = device(record, { ...both, signal: cfg([down]) });
+  await a.s.start();
+  await a.s.publish(genesis);
+  const b = device(joinRecord(inv, "b"), { ...both, signal: cfg([]) });
+  await b.s.start();
+  await until(() => !!b.s.view.value?.genesis, 10_000);
+  // What Ada signs by name goes straight to her peers.
+  await a.s.vouch(b.s.me.card);
+  await until(() => a.s.view.value?.members.length === 2, 10_000);
+  const poll = await a.s.createPoll({
+    q: "Whose?",
+    options: ["x", "y"],
+    multi: false,
+    closes: Date.now() + 60_000,
+  });
+  await a.s.vote(poll, [0]);
+  await new Promise((r) => setTimeout(r, 500));
+  expect(a.s.waiting.value).toBe(2);
+  expect(a.s.record.unsent).toHaveLength(2);
+  expect(b.s.view.value?.polls).toEqual([]);
+  a.s.close();
+  // Nor does a peer that connects later learn they exist; and nothing is lost: with a relay, they go.
+  const again = device(a.s.record, { ...both, signal: relayOnly });
+  for (const w of await a.store.wires(record.id)) await again.store.addWire(record.id, w, w);
+  await again.s.start();
+  await until(() => again.s.waiting.value === 0);
+  await until(() => again.s.peers.value === 1, 10_000);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(b.s.view.value?.polls).toEqual([]);
+  const c = device(b.s.record, { signal: relayOnly });
+  for (const w of await b.store.wires(record.id)) await c.store.addWire(record.id, w, w);
+  await c.s.start();
+  await until(() => c.s.view.value?.polls[0]?.voters === 1);
+  for (const d of [again, b, c]) d.s.close();
+}, 40_000);
