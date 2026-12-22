@@ -11,12 +11,21 @@
 | Members are real people                                    | Admission requires `k` vouches from current members, or a blind ticket from an organizer of the group.                                                                                                                                                                                                                                                       |
 | Asking a member                                            | A newcomer types the member's pseudonym, and the form never says whether it exists (a request always reads as sent): the app never shows the member list to non-members (though anyone holding the link could read the admissions and their names). The request is boxed to that member, so other holders of the link see neither who asks nor whom.         |
 | The organizer cannot link a ticket to a vote               | An entry password is proven with a ring signature over its whole batch: the organizer, who knows whom they gave which password, cannot tell which one was used. A scanned ticket is a blind BLS signature: the organizer never sees the member key it certifies. Either way the admission is published after a random delay.                                 |
-| Excluded members lose access                               | An exclusion removes the key from future rings and is followed by a new group key boxed to the remaining members only.                                                                                                                                                                                                                                       |
+| Excluded members lose access                               | An exclusion removes the key from future rings and is followed by a new group key boxed to the remaining members only. It holds against a member who then plays by the rules, see "Membership is not tamper-proof" below.                                                                                                                                    |
 | Keys at rest                                               | Optional passphrase lock of the profile on the device: pqbox derives a key from the passphrase with Argon2id at pqbox's default costs (64 MiB, 3 passes, 1 lane, run in a worker), then encrypts with pqbox AEAD (XChaCha20-Poly1305). The costs are fixed by the lock's format version (raising them means a new version), never read from the stored data. |
 | The page itself                                            | Strict CSP (`script-src 'self'`, no inline script or style), Trusted Types, frame busting, a service worker that checks the SHA-256 of every cached file.                                                                                                                                                                                                    |
 
 ## What it does not protect
 
+- **Membership is not tamper-proof against a member who modifies the app.** The author of an
+  exclusion motion chooses the ring that votes on it, and only a majority of that ring is asked
+  for: a motion whose ring holds one member passes with that member's vote. Admission dates are
+  claimed by their authors: an excluded member can date a vouch before the exclusion to come back
+  under a new key, and receives the group key again. Until the protocol changes, trust the
+  members you admit, and start a new group to be sure of leaving someone out.
+- **Members you are connected to may learn your votes.** A vote goes out first over the direct
+  connections you have open, and those same connections carry events you sign as yourself. The
+  ring signature hides you from everyone else, not from a modified client at the other end.
 - **Organizers are trusted in ticket mode.** An organizer can sign tickets for keys they control
   and create fake members. The members list shows how many came in with a ticket, and the
   organizer's desk counts tickets signed, so a group can compare with the people it knows.
