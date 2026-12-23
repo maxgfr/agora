@@ -1,9 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { argon2id } from "@noble/hashes/argon2.js";
-import { randomBytes, toHex, utf8 } from "../lib/bytes";
+import { fromHex, randomBytes, toHex, utf8 } from "../lib/bytes";
 import { ARGON, argon2Key, newSalt } from "./argon";
-import { blindRequest, newIssuer, signBlinded, unblind, verifyTicket } from "./blind";
 import {
+  blindRequest,
+  issuerFromSecret,
+  issuerSign,
+  issuerVerify,
+  newIssuer,
+  signBlinded,
+  unblind,
+  verifyTicket,
+} from "./blind";
+import {
+  type KeyPair,
+  keyImage,
   keyPairFromSeed,
   ringImage,
   ringSigLen,
@@ -132,6 +143,51 @@ describe("blind tickets", () => {
     const req = blindRequest(groupId, key);
     const answer = signBlinded(newIssuer().secret, req.request);
     expect(() => unblind(answer, req.factor, groupId, key, newIssuer().pub)).toThrow();
+  });
+});
+
+describe("answers of @noble/curves 2.4.0", () => {
+  // Devices on another version have to give and accept the same keys, tickets and votes.
+  const made = {
+    member: "42affe5b9e2746347e28a40e90c389acf1cb80391c11dd4e2c47c8079e941e7b",
+    issuer:
+      "8107aad1d722b74d1955f000f764b907aebc9fd0003cdc0db16ce57028e0417257abc93cdbd29bbeae81d85c29df2c4200c75b6acd7e2ad2ed48092947c7659d3fd7c5dae9340f1ed804b73417aaaf06f6bf985c8ff49c103482b606bf57042f",
+    ticket:
+      "8c27ed08b1f5916ad3fcaf1c84fc8416730129a9a16b2754d3853e24aeb1b56b9e3ec2654ad9a83d5c23401ecb4e0080",
+    vouch:
+      "a8e56ae30387659b0c169d390751bb5f33947f9d7e59f4f2e9b6b34d367e7ddb366a5efc968a4cc9d9eeaca49bcbbb9e",
+    image: "c8868c2f1dbb7a419d76c4ac1636ac8f2304a06e85f674ca8a3c936d9921d136",
+    ring: "c8868c2f1dbb7a419d76c4ac1636ac8f2304a06e85f674ca8a3c936d9921d13657307cad9145f7713f667ab6f5decd9278334592ded4e975b804cd2a2ec73c093d21991f51790611816ab948011b35a744608d93defcd4182517905147498c09cecfabba0cf2d7456e1c22711459140da0b39b07695a1eaf30dc21f86e6dda0067c10d7de0b0dbd1d1208963032617c5bc2942e337beaa1424123cfcb38e6a0d",
+    schnorr:
+      "2e8a2fed64c7e72231c2ccfc16f6dc2ed2186507eb20c786392b2d61c5f4d61af21fe5af07c4b03aba4a8bad797bed2b74d32a281d2173836164d50cef17210a",
+  };
+  const issuerSecret = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+  const groupId = new Uint8Array(16).fill(7);
+  const [one, two, three] = [utf8("one"), utf8("two"), utf8("three")].map(keyPairFromSeed) as [
+    KeyPair,
+    KeyPair,
+    KeyPair,
+  ];
+  const tag = utf8("poll");
+  const msg = utf8("yes");
+
+  test("the same inputs give the same keys, ticket, vouch and key image", () => {
+    expect(toHex(two.pub)).toBe(made.member);
+    expect(toHex(issuerFromSecret(issuerSecret).pub)).toBe(made.issuer);
+    const req = blindRequest(groupId, two.pub);
+    const answer = signBlinded(issuerSecret, req.request);
+    const ticket = unblind(answer, req.factor, groupId, two.pub, fromHex(made.issuer));
+    expect(toHex(ticket)).toBe(made.ticket);
+    expect(toHex(issuerSign(issuerSecret, msg))).toBe(made.vouch);
+    expect(toHex(keyImage(two.secret, tag))).toBe(made.image);
+  });
+
+  test("its signatures verify", () => {
+    const issuer = fromHex(made.issuer);
+    expect(verifyTicket(fromHex(made.ticket), groupId, two.pub, issuer)).toBe(true);
+    expect(issuerVerify(issuer, msg, fromHex(made.vouch))).toBe(true);
+    expect(ringVerify(msg, [one.pub, two.pub, three.pub], fromHex(made.ring), tag)).toBe(true);
+    expect(schnorrVerify("d", two.pub, msg, fromHex(made.schnorr))).toBe(true);
   });
 });
 
