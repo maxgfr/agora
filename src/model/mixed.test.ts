@@ -4,6 +4,7 @@
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { excluded, Group, give, idle, names, titles } from "../../test/devices";
+import { randomBytes } from "../lib/bytes";
 import { createAgree, createKeyEvents, createRules } from "./author";
 import { inviteFragment, parseInvite } from "./codes";
 import { eventId } from "./events";
@@ -347,6 +348,50 @@ test("a group with old and new devices, never moved: both agree on everything", 
     expect(titles(g.d(n)).sort()).toEqual(["from an old app", "right after"]);
   expect(titles(g.d("eve"))).toEqual([]);
   expect(joinRecord(g.inv).rules).toBeUndefined();
+});
+
+test("what a new key opens is read, even if another key stops counting at the same time", async () => {
+  const g = await found("ada", { rules: 1 });
+  for (const n of ["bob", "carol", "dan", "eve"]) await g.join(n, ["ada"]);
+  const [ada, bob, carol, dan, eve] = ["ada", "bob", "carol", "dan", "eve"].map((n) => g.d(n));
+  if (!ada || !bob || !carol || !dan || !eve) throw new Error("no group");
+  // Everyone but bob, and eve herself, hears of her exclusion.
+  const three = [ada, carol, dan];
+  const id = await ada.s.createPoll({
+    q: "Exclude eve?",
+    options: ["yes", "no"],
+    multi: false,
+    closes: Date.now() + 60_000,
+    exclude: eve.s.me.card.key,
+  });
+  await g.sync(three);
+  for (const d of three) await d.s.vote(id, [0]);
+  await g.sync(three);
+  g.clock.pass(61_000);
+  for (const d of three) await idle(d);
+  // Eve gives bob a key, which counts for him until he hears of it too.
+  const to = eve.s.view.value?.members ?? [];
+  for (const ev of createKeyEvents(eve.s.g, eve.s.me, randomBytes(32), to)) await eve.s.publish(ev);
+  await give(eve, bob);
+  await idle(bob);
+  expect(bob.s.view.value?.keys.size).toBe(2);
+  g.clock.pass(1000);
+  await g.settle(three);
+  await ada.s.createAction({
+    title: "with the new key",
+    details: "",
+    threshold: 1,
+    closes: Date.now() + 3_600_000,
+  });
+  // All of it in one go: one key goes, another comes.
+  const inside = bob.s as unknown as { recomputing: boolean };
+  inside.recomputing = true;
+  await give(ada, bob);
+  inside.recomputing = false;
+  await idle(bob);
+  expect(names(bob)).toBe("ada,bob,carol,dan");
+  expect(bob.s.view.value?.keys.size).toBe(2);
+  expect(titles(bob)).toEqual(["with the new key"]);
 });
 
 test("invitations carry the list of members only where a group moved", async () => {

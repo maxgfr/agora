@@ -173,6 +173,8 @@ export class GroupSession {
   private readonly wires = new Map<string, string>();
   private readonly events = new Map<string, AgoraEvent>();
   private readonly sealed = new Set<string>();
+  /** A key came that what we could not read was not tried with yet. */
+  private newKeys = false;
   private readonly verifier: Verifier;
   private readonly images = new Map<string, string>();
   /** Requests addressed to us, opened once: the card inside, or null if it does not check. */
@@ -366,7 +368,6 @@ export class GroupSession {
     try {
       do {
         this.again = false;
-        const keysBefore = this.view.value?.keys.size ?? 0;
         const valid = await this.verifier.run(this.events, {
           onProgress: (done, total) => {
             this.verifying.value = done < total ? { done, total } : null;
@@ -374,9 +375,10 @@ export class GroupSession {
           onBatch: (v) => this.show(v),
         });
         this.verifying.value = null;
-        const view = this.show(valid);
+        this.show(valid);
         // New keys: what was unreadable may open now.
-        if (view.keys.size > keysBefore) {
+        if (this.newKeys) {
+          this.newKeys = false;
           for (const wire of this.wires.values())
             if (!this.sealed.has(wire) && this.tryOpen(wire)) this.again = true;
         }
@@ -404,6 +406,12 @@ export class GroupSession {
       this.images,
       follow,
     );
+    // Whoever asked for this view, and even if another key stopped counting at the same time.
+    const had = this.view.value?.keys;
+    if ([...view.keys.keys()].some((kid) => !had?.has(kid))) {
+      this.newKeys = true;
+      if (!this.recomputing) this.schedule();
+    }
     this.view.value = view;
     this.doubt.value = doubt;
     if (view.me && view.rulesId && this.record.rules !== view.rulesId)
