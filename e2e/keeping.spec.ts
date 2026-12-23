@@ -107,14 +107,21 @@ test("an invitation is still open after a look at another tab", async ({ browser
 
 test("a phone waking up reconnects each group once", async ({ browser }) => {
   const ada = await person(browser, "Ada");
-  let live = 0;
+  // A group holds two sockets to its one relay here: one for its log (session.ts), one for the messages that
+  // introduce its devices to each other (swarm.ts).
+  const PER_GROUP = 2;
+  const sockets = { opened: 0, live: 0 };
   ada.page.on("websocket", (ws) => {
-    live++;
-    ws.on("close", () => live--);
+    sockets.opened++;
+    sockets.live++;
+    ws.on("close", () => sockets.live--);
   });
   await open(ada);
   await found(ada, "Club");
   await expect(ada.page.getByTestId("status")).toContainText("Relays connected");
+  await expect
+    .poll(() => ({ ...sockets }), { message: "sockets of one group, before waking up" })
+    .toEqual({ opened: PER_GROUP, live: PER_GROUP });
   await ada.page.evaluate(() => {
     // Back online, and visible again, in the same instant.
     window.dispatchEvent(new Event("online"));
@@ -122,7 +129,11 @@ test("a phone waking up reconnects each group once", async ({ browser }) => {
   });
   await expect(ada.page.getByTestId("status")).toContainText("Relays connected");
   await ada.page.waitForTimeout(1500);
-  expect(live).toBe(1);
+  // The two it had are closed, and two were opened, not two for each event.
+  expect(
+    sockets,
+    `after waking up: ${sockets.live} sockets live, ${sockets.opened} opened since the start`,
+  ).toEqual({ opened: 2 * PER_GROUP, live: PER_GROUP });
   await close(ada);
 });
 
