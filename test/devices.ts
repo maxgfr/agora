@@ -1,5 +1,6 @@
 /** Simulated devices, some on the published app and some on this one, that pass events by hand. */
-import { setSystemTime } from "bun:test";
+import { mock, setSystemTime } from "bun:test";
+import * as pqbox from "pqbox";
 import { schnorrSign } from "../src/crypto/ristretto";
 import { open as openSealed, seal } from "../src/crypto/seal";
 import { fromB64u, toB64u, utf8 } from "../src/lib/bytes";
@@ -9,6 +10,21 @@ import { foundGroup, type GroupRecord, GroupSession, joinRecord } from "../src/m
 import { MemoryStore } from "../src/model/store";
 import { FakePC } from "./fake-rtc";
 import { GroupSession as OldSession } from "./old/session.js";
+
+// The published app opens every box addressed to it again each time it looks at the group, which took
+// most of the time of these tests. The same secret and the same box always give the same key.
+const openBox = pqbox.open;
+const opened = new WeakMap<Uint8Array, Map<string, Uint8Array>>();
+const openOnce: typeof pqbox.open = (secret, box, ...rest) => {
+  if (rest.length) return openBox(secret, box, ...rest);
+  const known = opened.get(secret) ?? new Map<string, Uint8Array>();
+  opened.set(secret, known);
+  const id = Buffer.from(box).toString("latin1");
+  const plain = known.get(id) ?? openBox(secret, box);
+  known.set(id, plain);
+  return plain.slice();
+};
+mock.module("pqbox", () => ({ ...pqbox, open: openOnce }));
 
 export type App = "old" | "new";
 export interface Device {

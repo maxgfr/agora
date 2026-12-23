@@ -16,8 +16,11 @@ import type { PollView } from "./group";
 
 const RUNS = Number(process.env.AGORA_RANDOM_RUNS ?? 3);
 const SEED = process.env.AGORA_RANDOM_SEED;
-/** An exclusion nobody told the next key's author of; an action left unread after its key came. */
-const ONCE_FAILED = [24, 26];
+/**
+ * Someone excluded whom nobody named any more; an exclusion nobody told the next key's author of; an
+ * action sealed with a key of before a move (with its neighbour).
+ */
+const ONCE_FAILED = [4, 24, 25, 26];
 
 function dice(seed: number) {
   let s = seed | 0;
