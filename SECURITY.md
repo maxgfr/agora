@@ -28,6 +28,10 @@
   they had the group to themselves at first, and can claim to have let people in back then. Ask for two
   vouches or more, look at who vouched for whom in the Members tab, and exclude such a member in time:
   once they are out, the people only they stand behind count for nothing.
+- **A founder who turns against the group can break it, even once excluded.** With a modified app they can sign
+  a motion against themselves, over a ring of their own made of people they claim to have let in at the start.
+  It fixes the roster too, and puts out members who needed the founder's vouch to come in. Members see it
+  happen; the way out is a new group.
 - **A motion counts the members there were when it was made**, as those who joined since say so. One
   that stays open for long can be decided by few.
 - **An exclusion is safe from newcomers once most devices saw it.** Each device says so by itself when the
