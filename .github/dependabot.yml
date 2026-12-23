@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: bun
     directory: /
     schedule:
-      interval: daily
+      interval: weekly
     cooldown:
       default-days: 3
     # pqbox (the app's cryptography) is covered here, as an npm dependency.
@@ -11,9 +11,14 @@ updates:
       noble:
         patterns:
           - "@noble/*"
+      minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: daily
+      interval: weekly
     cooldown:
       default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
