@@ -566,17 +566,37 @@ export class GroupSession {
     if (view.members.length >= quorum) return { seen: view.motions };
     // The group is too small for the usual count: all of us vouch, and say who we are. One
     // newcomer at a time, or the next one could claim to have come before the last.
-    const members = new Set(view.members.map((m) => m.key));
-    for (const ev of this.events.values())
-      if (
-        ev.t === "vouch" &&
-        ev.by === this.me.card.key &&
-        ev.of &&
-        !members.has(ev.for.key) &&
-        ev.ts > Date.now() - PENDING_VOUCH_MS
-      )
-        return { seen: view.motions };
+    if (this.expected(view) > Date.now()) return { seen: view.motions };
     return { seen: view.motions, of: currentRing(view) };
+  }
+
+  /** Until when a small group waits for the newcomer this member vouched for last. */
+  private expected(view: GroupView): number {
+    const members = new Set(view.members.map((m) => m.key));
+    let until = 0;
+    for (const ev of this.events.values())
+      if (ev.t === "vouch" && ev.by === this.me.card.key && ev.of && !members.has(ev.for.key))
+        until = Math.max(until, ev.ts + PENDING_VOUCH_MS);
+    return until;
+  }
+
+  /**
+   * Newcomers this member vouched for while another one was expected, in a group too small for the
+   * usual count: they cannot come in with that vouch.
+   */
+  private postponed(view: GroupView): MemberCard[] {
+    if (view.rules === 1 || !view.me || !view.policy) return [];
+    if (view.members.length >= vouchQuorum(view.policy)) return [];
+    const roster = currentRing(view).join();
+    const known = new Set([...view.members, ...view.excluded].map((m) => m.key));
+    const cards = new Map<string, MemberCard>();
+    const given = new Set<string>();
+    for (const ev of this.events.values()) {
+      if (ev.t !== "vouch" || ev.by !== this.me.card.key || known.has(ev.for.key)) continue;
+      if (ev.of?.join() === roster) given.add(ev.for.key);
+      else if (!ev.auto) cards.set(ev.for.key, ev.for);
+    }
+    return [...cards].filter(([key]) => !given.has(key)).map(([, card]) => card);
   }
 
   /** Folds again when the next poll or action closes (results, motions take effect then). */
@@ -586,6 +606,9 @@ export class GroupSession {
     let next = Number.POSITIVE_INFINITY;
     for (const p of view.polls) if (p.poll.closes > now) next = Math.min(next, p.poll.closes);
     for (const a of view.actions) if (a.action.closes > now) next = Math.min(next, a.action.closes);
+    // Someone else's turn to come in (see `postponed`).
+    const turn = this.postponed(view).length ? this.expected(view) : 0;
+    if (turn > now) next = Math.min(next, turn);
     if (!Number.isFinite(next) || this.closed) return;
     // setTimeout holds at most ~24.8 days; a later deadline is planned again on the way.
     this.deadlineTimer = setTimeout(
@@ -1101,6 +1124,7 @@ export class GroupSession {
       view.needsGrant.length === 0 &&
       view.needsPast.size === 0 &&
       this.toSecond(view).length === 0 &&
+      (this.postponed(view).length === 0 || this.expected(view) > Date.now()) &&
       !this.moveStep(view)
     )
       return;
@@ -1137,6 +1161,8 @@ export class GroupSession {
       const seen = this.requireMember().motions;
       await this.publish(createVouchEvent(this.g, this.me, card, Date.now(), { seen, auto: true }));
     }
+    const [next] = this.postponed(this.refresh());
+    if (next && this.expected(this.refresh()) <= Date.now()) await this.vouch(next);
   }
 
   /**
