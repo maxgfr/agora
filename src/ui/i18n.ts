@@ -57,6 +57,8 @@ const fr = {
   waitingRelayHint:
     "L'application réessaie toute seule. Elle ne les donne pas d'elle-même aux membres connectés à vous : ils sauraient que ces votes ou ces engagements viennent de vous.",
   sendToPeers: "Les envoyer quand même aux {n} membre(s) connecté(s)",
+  moveDoubt:
+    "Cet appareil ne peut pas dire quelle liste de membres est la bonne : plusieurs circulent, ou le groupe a changé de règles sans lui. Demandez un lien d'invitation récent à un membre que vous connaissez, et ouvrez-le ici.",
   relaysOnline: "Relais connectés",
   relaysOffline: "Relais hors ligne",
   peers: "{n} pair(s) en direct",
@@ -173,12 +175,13 @@ const fr = {
   giveKey: "Donner la clé à {name}",
   oldRulesTitle: "Règles de vote à mettre à jour",
   oldRulesFounder:
-    "Ce groupe suit les premières règles : une personne seule peut y faire exclure quelqu'un, et un exclu peut revenir. Vérifiez la liste des membres ci-dessous, puis passez aux nouvelles règles. Rien n'est perdu ; les membres dont l'application n'est pas à jour ne verront plus les nouveaux venus.",
+    "Ce groupe suit les premières règles : une personne seule peut y faire exclure quelqu'un, et un exclu peut revenir. Vérifiez la liste des membres ci-dessous, puis proposez les nouvelles règles. Elles s'appliquent quand l'appareil de chaque membre a donné son accord, ce qu'il fait tout seul une fois l'application à jour. Rien n'est perdu.",
   oldRulesMember:
-    "Ce groupe suit les premières règles : une personne seule peut y faire exclure quelqu'un, et un exclu peut revenir. Seul son fondateur peut le faire passer aux nouvelles.",
-  useNewRules: "Passer aux nouvelles règles",
-  forkedRules:
-    "Le fondateur a signé deux listes de membres différentes. Ne vous fiez plus à ce groupe : créez-en un nouveau.",
+    "Ce groupe suit les premières règles : une personne seule peut y faire exclure quelqu'un, et un exclu peut revenir. Seul son fondateur peut proposer les nouvelles.",
+  useNewRules: "Proposer les nouvelles règles",
+  movePending: "Nouvelles règles proposées : {n} appareil(s) attendu(s)",
+  movePendingHint:
+    "Ces membres n'ont pas ouvert l'application depuis, ou ne l'ont pas mise à jour. D'ici là, les premières règles s'appliquent à tout le monde. Si l'un d'eux n'utilise plus le groupe, proposez son exclusion : la proposition repart ensuite sans lui.",
   excludedMembers: "Membres exclus",
   proposeExclusion: "Proposer l'exclusion",
   // Invite
@@ -358,6 +361,8 @@ const en: Dict = {
   waitingRelayHint:
     "The app keeps trying. It does not hand them by itself to the members connected to you: they would know these votes or pledges are yours.",
   sendToPeers: "Send them anyway to the {n} connected member(s)",
+  moveDoubt:
+    "This device cannot tell which list of members is right: several are going around, or the group changed its rules without it. Ask a member you know for a fresh invitation link, and open it here.",
   relaysOnline: "Relays connected",
   relaysOffline: "Relays offline",
   peers: "{n} live peer(s)",
@@ -468,12 +473,13 @@ const en: Dict = {
   giveKey: "Give the key to {name}",
   oldRulesTitle: "Voting rules to update",
   oldRulesFounder:
-    "This group follows the first rules: one person alone can have someone excluded, and an excluded person can come back. Check the members below, then move to the new rules. Nothing is lost; members whose app is not up to date will no longer see newcomers.",
+    "This group follows the first rules: one person alone can have someone excluded, and an excluded person can come back. Check the members below, then propose the new rules. They apply once every member's device has agreed, which it does by itself when the app is up to date. Nothing is lost.",
   oldRulesMember:
-    "This group follows the first rules: one person alone can have someone excluded, and an excluded person can come back. Only its founder can move it to the new ones.",
-  useNewRules: "Move to the new rules",
-  forkedRules:
-    "The founder signed two different lists of members. Do not trust this group anymore: start a new one.",
+    "This group follows the first rules: one person alone can have someone excluded, and an excluded person can come back. Only its founder can propose the new ones.",
+  useNewRules: "Propose the new rules",
+  movePending: "New rules proposed: waiting for {n} device(s)",
+  movePendingHint:
+    "These members have not opened the app since, or have not updated it. Until they do, the first rules apply to everyone. If one of them no longer uses the group, propose their exclusion: the proposal then goes out again without them.",
   excludedMembers: "Excluded members",
   proposeExclusion: "Propose exclusion",
   inviteTitle: "Invitation link",

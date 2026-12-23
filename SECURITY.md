@@ -32,11 +32,17 @@
   that stays open for long can be decided by few.
 - **Dormant members count.** A motion needs more than half of the members, those who left without
   a word included. A group most of whom are gone can no longer exclude anyone.
-- **Groups made with the first rules** keep them until their founder moves them (Members tab).
-  Until then, one member alone can expel anyone and an expelled member can come back. The move
-  rests on the founder's word: a founder expelled later can sign another one. Devices that followed the first keep it and
-  warn; someone who joins afterwards cannot tell which is right. To be sure of
-  leaving a founder out of such a group, start a new one.
+- **Groups made with the first rules** keep them until they move (Members tab). Until then, one member
+  alone can expel anyone and an expelled member can come back. The founder proposes the move, and it takes
+  effect once the device of every member agreed, which an updated app does by itself. This is on purpose:
+  an app that is not updated would keep counting someone expelled as a member and hand them the new key.
+  So **one member who never updates keeps the whole group on the first rules**; the others see who is
+  missing, and can expel someone who no longer uses the group. A group whose founder left or was expelled
+  cannot move: start a new one.
+- **Someone who joins a moved group trusts whoever invited them.** The invitation says which list of
+  members to start from. An older link does not: if a founder expelled since signed another list, a
+  newcomer's device lets nobody in and asks for a fresh link. A founder who was not expelled, and the
+  people she made up, can still show a newcomer with an older link a group of their own.
 - **A date still settles what gives nobody a right**, because nothing better exists: a poll or an action
   dated before an exclusion counts (it can be the expelled person's: its signature does not say whose it
   is), and so does a vote dated before a poll closes. For a motion, a "yes" stays, so that nobody undoes an

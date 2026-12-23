@@ -12,10 +12,12 @@
  *  action   a collective action: it is on once `threshold` members pledge
  *  pledge   an anonymous "I'm in" (or a withdrawal) under the action's tag
  *  key      a new group key (or a known one) boxed to members' pqbox KEM keys
- *  rules    the founder moves an older group to the second membership rules
+ *  rules    the founder proposes to move an older group to the second membership rules
+ *  agree    a member's device takes that move: it knows the second rules, and holds the same roster
  *
  * Membership has two sets of rules (see PROTOCOL.md, "Folding"). A group's genesis says which:
- * `genesis` the first, `genesis/2` the second. A `rules` event moves an older group to the second.
+ * `genesis` the first, `genesis/2` the second. A `rules` event every member agreed to moves an
+ * older group to the second.
  *
  * Every signature covers the group id and the canonical JSON of the event
  * without its `sig`, so nothing can be replayed into another group.
@@ -90,8 +92,9 @@ export interface Vouch {
 }
 
 /**
- * The founder moves a group made under the first rules to the second. It fixes the roster the
- * second rules start from: nothing dated earlier can change it anymore.
+ * The founder proposes to move a group made under the first rules to the second. It fixes the
+ * roster the second rules start from: nothing dated earlier can change it anymore. It means
+ * nothing until the device of every member it lists agreed (see ./move.ts).
  */
 export interface RulesEvent {
   t: "rules";
@@ -101,7 +104,22 @@ export interface RulesEvent {
   members: string[];
   /** Members excluded before that point, sorted by key. */
   excluded: { key: string; at: number }[];
+  /** The founder's proposal before this one, which this one stands for. */
+  replaces?: string;
   /** The founder's key. */
+  by: string;
+  sig: string;
+}
+
+/**
+ * A member's device takes the founder's move, because it holds the same members and exclusions.
+ * Older versions of the app cannot sign one, so a group never moves while a member runs one.
+ */
+export interface AgreeEvent {
+  t: "agree";
+  ts: number;
+  /** The `rules` event. */
+  rules: string;
   by: string;
   sig: string;
 }
@@ -242,7 +260,8 @@ export type AgoraEvent =
   | Action
   | Pledge
   | KeyEvent
-  | RulesEvent;
+  | RulesEvent
+  | AgreeEvent;
 export type EventType = AgoraEvent["t"];
 
 /** Events readable by anyone holding the invitation (so newcomers can join). */
@@ -250,6 +269,7 @@ export const CONTROL: ReadonlySet<EventType> = new Set([
   "genesis",
   "genesis/2",
   "rules",
+  "agree",
   "request",
   "passes",
   "vouch",
@@ -399,14 +419,13 @@ function isRing(v: unknown): v is string[] {
   return true;
 }
 
+const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+
 /** Sorted, unique event ids. */
 function isSeen(v: unknown): v is string[] | undefined {
   if (v === undefined) return true;
   if (!Array.isArray(v) || v.length > MAX_SEEN) return false;
-  return v.every(
-    (id, i) =>
-      typeof id === "string" && /^[0-9a-f]{32}$/.test(id) && (i === 0 || (v[i - 1] as string) < id),
-  );
+  return v.every((id, i) => isId(id) && (i === 0 || (v[i - 1] as string) < id));
 }
 
 /** What a vouch says its voucher knew: nothing comes without `seen`, or it would not be signed. */
@@ -501,6 +520,7 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
       return raw as unknown as KeyEvent;
     case "rules": {
       if (e.rules !== 2 || !isKey(e.by) || !isRing(e.members) || !isBin(e.sig, 64)) return null;
+      if (e.replaces !== undefined && !isId(e.replaces)) return null;
       const x = e.excluded;
       if (!Array.isArray(x) || x.length > MAX_MEMBERS) return null;
       const ok = x.every(
@@ -512,6 +532,9 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
       );
       return ok ? (raw as unknown as RulesEvent) : null;
     }
+    case "agree":
+      if (!isId(e.rules) || !isKey(e.by) || !isBin(e.sig, 64)) return null;
+      return raw as unknown as AgreeEvent;
     default:
       return null;
   }

@@ -1,11 +1,11 @@
 /** The second membership rules: what a member who modifies the app can and cannot do. */
 import { describe, expect, test } from "bun:test";
 import { newIssuer } from "../crypto/blind";
-import { schnorrSign } from "../crypto/ristretto";
 import { groupKeys } from "../crypto/seal";
 import { randomBytes, toB64u } from "../lib/bytes";
 import {
   createAdmit,
+  createAgree,
   createGenesis,
   createKeyEvents,
   createPassBatch,
@@ -20,7 +20,7 @@ import {
   passProof,
   vouchFor,
 } from "./author";
-import { type AgoraEvent, DOMAIN, eventId, type Policy, parseEvent, signedMessage } from "./events";
+import { type AgoraEvent, eventId, type Policy, parseEvent } from "./events";
 import { currentRing, fold, type GroupView } from "./group";
 import { vouchQuorum } from "./roster";
 import { Verifier } from "./verify";
@@ -34,6 +34,8 @@ class Club {
   readonly people = new Map<string, Me>();
   readonly verifier = new Verifier(this.g.groupId);
   readonly genesisId: string;
+  /** For a group made under the first rules: the move everyone follows. */
+  followed: string | undefined;
   constructor(
     readonly policy: Policy = { vouches: 2, issuers: [] },
     rules: 1 | 2 = 2,
@@ -62,7 +64,7 @@ class Club {
     this.events.set(id, parsed);
     return id;
   }
-  async view(now = 100 * HOUR, who = "ada", events = this.events, follow?: string | null) {
+  async view(now = 100 * HOUR, who = "ada", events = this.events, follow = this.followed) {
     const valid = await this.verifier.run(events);
     return fold(this.g, this.genesisId, events, valid, this.me(who), now, new Map(), follow);
   }
@@ -675,7 +677,10 @@ describe("which rules", () => {
       before.excluded.map((m) => ({ key: m.key, at: m.excludedAt as number })),
       10 * HOUR,
     );
-    return { c, before, pollId, oldId, rules, rulesId: c.add(rules) };
+    const rulesId = c.add(rules);
+    for (const n of ["bob", "carol", "dan"]) c.add(createAgree(c.g, c.me(n), rulesId, 10 * HOUR));
+    c.followed = rulesId;
+    return { c, before, pollId, oldId, rulesId };
   }
 
   test("an older group reads as before until its founder moves it, and nothing is lost", async () => {
@@ -683,7 +688,7 @@ describe("which rules", () => {
     expect(before.rules).toBe(1);
     expect(names(before)).toEqual(["ada", "bob", "carol", "dan"]);
     const v = await sameInEveryOrder(c);
-    expect(v).toMatchObject({ rules: 2, rulesId, forked: false });
+    expect(v).toMatchObject({ rules: 2, rulesId });
     expect(names(v)).toEqual(names(before));
     expect(v.members.map((m) => m.boxKey).sort()).toEqual(
       before.members.map((m) => m.boxKey).sort(),
@@ -716,25 +721,6 @@ describe("which rules", () => {
     await c.join("two", ["dan", "carol"], 2 * HOUR + 1, {});
     const v = await sameInEveryOrder(c);
     expect(names(v)).toEqual(["ada", "bob", "carol", "dan", "two"]);
-  });
-
-  test("only the founder can move a group; two moves are told apart and shown", async () => {
-    const { c, rulesId } = await moved();
-    const fake = createRules(c.g, c.me("dan"), c.keys("dan"), [], 5 * HOUR);
-    c.add(fake);
-    // Signed by dan in the founder's name.
-    const forged = { ...fake, by: c.key("ada"), members: c.keys("ada", "dan") };
-    forged.sig = toB64u(
-      schnorrSign(DOMAIN.pop, c.me("dan").sign.secret, signedMessage(c.g.groupId, forged)),
-    );
-    c.add(forged);
-    expect(await c.view()).toMatchObject({ rulesId, forked: false });
-    const other = c.add(createRules(c.g, c.me("ada"), c.keys("ada"), [], 5 * HOUR));
-    // Without memory, the earliest; a device that followed the first keeps it.
-    expect(await c.view()).toMatchObject({ rulesId: other, forked: true });
-    const kept = await c.view(100 * HOUR, "ada", c.events, rulesId);
-    expect(kept).toMatchObject({ rulesId, forked: true });
-    expect(names(kept)).toEqual(["ada", "bob", "carol", "dan"]);
   });
 
   test("in a group made with the second rules, vouches of the first count for nothing", async () => {

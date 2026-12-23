@@ -12,6 +12,7 @@ import { type Bytes, concat, fromB64u, randomBytes, toB64u, utf8 } from "../lib/
 import {
   type Action,
   type Admit,
+  type AgreeEvent,
   boxContext,
   boxDigest,
   createTag,
@@ -110,13 +111,14 @@ export interface Known {
   auto?: true;
 }
 
-/** The founder moves an older group to the second rules, from the roster given. */
+/** The founder proposes to move an older group to the second rules, from the roster given. */
 export function createRules(
   g: GroupKeys,
   me: Me,
   members: readonly string[],
   excluded: readonly { key: string; at: number }[],
   now = Date.now(),
+  replaces?: string,
 ): RulesEvent {
   const ev: RulesEvent = {
     t: "rules",
@@ -129,6 +131,14 @@ export function createRules(
     by: me.card.key,
     sig: "",
   };
+  if (replaces) ev.replaces = replaces;
+  ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
+  return ev;
+}
+
+/** This device takes the founder's move `rules`. */
+export function createAgree(g: GroupKeys, me: Me, rules: string, now = Date.now()): AgreeEvent {
+  const ev: AgreeEvent = { t: "agree", ts: now, rules, by: me.card.key, sig: "" };
   ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
   return ev;
 }

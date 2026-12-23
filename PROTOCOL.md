@@ -107,8 +107,10 @@ All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url
   `keyPairFromSeed("agora/v1/pass-key:" ‖ groupId ‖ p)`; only the public keys are listed, signed
   by the organizer (BLS, DST `AGORA-V1-ISSUER_…`)
 - `vouch {for: card, by, seen?, of?, auto?, sig: vouch}` — a vouch published for the newcomer's device to collect
-- `rules {rules: 2, members[], excluded: [{key, at}], by, sig: pop}` — the founder moves a group
-  made under the first rules to the second (see "Folding")
+- `rules {rules: 2, members[], excluded: [{key, at}], replaces?, by, sig: pop}` — the founder proposes
+  to move a group made under the first rules to the second; `replaces` is the proposal it stands for
+  (see "Moving an older group")
+- `agree {rules, by, sig: pop}` — a member's device takes the proposal `rules` (an event id)
 - `admit {member: card, boxKey, vouches: [{by, sig, seen?, of?, auto?}], ticket?: {issuer, sig}, pass?: {batch, sig}, seen?, sig: pop}`
   — `pass.sig` is an LSAG over the batch's keys, tag `"agora/v1/tag/pass:" ‖ groupId ‖ batch`,
   message `SHA-256("agora/v2/pass" ‖ groupId ‖ key ‖ box)`: its key image spends the password
@@ -175,7 +177,7 @@ Kept as they were, so that older groups read the same (`src/model/group.ts`):
 trusts the date of an admission or of a motion. `q = max(2, k)` is the number of vouches an
 admission needs.
 
-1. **Roots**: the founder, or the `members` of the `rules` event.
+1. **Roots**: the founder, or the `members` of the `rules` event the group moved with.
 2. **Admission.** An `admit` counts if its key is new, was never excluded, and it carries
    - `q` vouches of members, at least `k` of them without `auto`; or
    - fewer than `q`, all with the same `of`, whose authors are exactly `of`, and `of` holds every
@@ -217,15 +219,34 @@ member vouched for (`auto`): the first vouch lets the person in, the second witn
 members let in by someone who was alone, and two devices do so for whoever used an entry password. A newcomer's device ignores a vouch naming a motion it has
 never seen.
 
-**Moving an older group.** The founder publishes a `rules` event with the roster and the
-exclusions as the first rules give them. From then on nothing under the first rules changes the
-roster: an older motion that had not taken effect is judged by rule 4, an older admission by rule
-2. Polls, votes, actions and keys are read as before. A device that was there before the move refuses it if the
-founder was excluded, and then follows the first `rules` event it saw; a device that joins later follows the
-earliest. Two such events are shown as a warning, and stop automatic keys.
+### Moving an older group
 
-A client that only knows the first rules ignores `rules` events and vouches with `seen`: it keeps
-reading the group, without the members admitted since nor the polls whose ring holds them.
+Only the group's founder can propose, and everyone's device decides:
+
+1. The founder publishes a `rules` event: the members and the exclusions as the first rules give them
+   on her device.
+2. The device of each member in it publishes `agree` by itself, if it holds the very same members and
+   exclusions (so the founder among the members). It never agrees to two proposals unless the second
+   `replaces` the first. An app that does not know the second rules cannot agree.
+3. Once every member in the list agreed (its author did by signing it), the move takes effect. From then
+   on nothing under the first rules changes the roster: an older motion that had not taken effect is
+   judged by rule 4, an older admission by rule 2. Polls, votes, actions and keys are read as before.
+4. If the members change before that, the founder's device proposes again, with `replaces`.
+
+Until the move takes effect every device keeps to the first rules, updated or not.
+
+**Which move a device follows** (`src/model/move.ts`; dates play no part):
+
+- the last one it agreed to that is complete; else
+- the one its invitation names; else, for someone who was not a member when they first heard of it,
+- the only complete one, if the founder is a member under the first rules and more than half of the
+  members under them agreed to it (events that carry `seen` left aside: they were written after a move).
+  A proposal gives way to one that `replaces` it if more than half of its members took that one too.
+
+Otherwise the device keeps to the first rules, lets nobody in, says it cannot tell, and asks for a fresh
+invitation. In a moved group an invitation ends with the move:
+`#g=<b64url(S)>.<b64url(genesisId)>.<b64url(rules event id)>`; with `.0` it says the founder's move was
+refused.
 
 ## Device lock
 

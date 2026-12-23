@@ -2,6 +2,8 @@
  * What people pass to each other by hand, as links, QR codes or text:
  *
  *   invitation  https://…/agora/#g=<secret>.<genesis id>  (the secret never reaches a server)
+ *               in an older group that changed its rules, also `.<rules event id>`: the list of
+ *               members to start from; `.0` if the founder's was refused
  *   card        AC3.<group ‖ key ‖ box ‖ name>   a newcomer's keys, to be vouched for
  *   request     AT2.<group ‖ blinded point>      a blind ticket request, for an organizer
  *   answer      AS2.<group ‖ blind signature>    the organizer's answer
@@ -20,10 +22,13 @@ import type { MemberCard } from "./events";
 export interface Invitation {
   secret: Uint8Array;
   genesisId: string;
+  /** The move to the second rules its author's device follows ("": it follows none). */
+  rules?: string;
 }
 
 export function inviteFragment(inv: Invitation): string {
-  return `g=${toB64u(inv.secret)}.${toB64u(fromHex(inv.genesisId))}`;
+  const rules = inv.rules === undefined ? "" : `.${inv.rules ? toB64u(fromHex(inv.rules)) : "0"}`;
+  return `g=${toB64u(inv.secret)}.${toB64u(fromHex(inv.genesisId))}${rules}`;
 }
 
 export function inviteLink(inv: Invitation, base = location.href): string {
@@ -35,13 +40,18 @@ export function inviteLink(inv: Invitation, base = location.href): string {
 
 /** Accepts a whole link or just its fragment. */
 export function parseInvite(text: string): Invitation | null {
-  const m = /(?:^|#)g=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{22})\s*$/.exec(text.trim());
+  const m =
+    /(?:^|#)g=([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{22})(?:\.(0|[A-Za-z0-9_-]{22}))?\s*$/.exec(
+      text.trim(),
+    );
   if (!m) return null;
   try {
     const secret = fromB64u(m[1] as string);
     const gid = fromB64u(m[2] as string);
     if (secret.length !== 32 || gid.length !== 16) return null;
-    return { secret, genesisId: toHex(gid) };
+    const inv: Invitation = { secret, genesisId: toHex(gid) };
+    if (m[3] !== undefined) inv.rules = m[3] === "0" ? "" : toHex(fromB64u(m[3]));
+    return inv;
   } catch {
     return null;
   }

@@ -192,14 +192,9 @@ function via(view: GroupView, m: MemberView): string {
 function RulesNotice(props: { s: GroupSession; view: GroupView }): JSX.Element | null {
   const { s, view } = props;
   const { busy, error, run } = useAction();
-  if (view.forked)
-    return (
-      <p class="error" role="alert">
-        {t("forkedRules")}
-      </p>
-    );
   if (view.rules === 2) return null;
   const founder = view.genesis?.founder.key === s.me.card.key;
+  const pending = s.pendingMove.value;
   return (
     <section class="card stack" data-testid="old-rules">
       <h2>{t("oldRulesTitle")}</h2>
@@ -209,7 +204,16 @@ function RulesNotice(props: { s: GroupSession; view: GroupView }): JSX.Element |
           {error}
         </p>
       )}
-      {founder && (
+      {pending && (
+        <div class="notice stack-tight" role="status" data-testid="pending-move">
+          <p>
+            <strong>{t("movePending", { n: pending.missing.length })}</strong>
+          </p>
+          <p>{pending.missing.map((k) => memberName(view, k)).join(", ")}</p>
+          <p class="small">{t("movePendingHint")}</p>
+        </div>
+      )}
+      {founder && !pending && (
         <button
           type="button"
           class="btn"

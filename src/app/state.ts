@@ -122,6 +122,7 @@ export function session(id: string): GroupSession | undefined {
 function openInvite(invite: Invitation, replace: boolean): void {
   const existing = groups.value.find((g) => g.genesisId === invite.genesisId);
   if (existing) {
+    sessions.get(existing.id)?.pinMove(invite.rules);
     go({ name: "group", id: existing.id }, { replace });
     return;
   }

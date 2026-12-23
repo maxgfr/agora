@@ -129,6 +129,11 @@ export function GroupScreen(props: { id: string; tab: GroupTab; item?: string })
         <Status s={s} />
       </div>
       <Waiting s={s} />
+      {s.doubt.value && (
+        <p class="notice" role="status" data-testid="doubt">
+          {t("moveDoubt")}
+        </p>
+      )}
       {view?.me && s.requests.value.length > 0 && tab !== "members" && (
         <Link to={{ name: "group", id: props.id, tab: "members" }} class="notice notice-link">
           {t("requestsCount", { n: s.requests.value.length })} →

@@ -11,8 +11,8 @@
  * "yes" from more than half of its ring.
  *
  * Those are the first membership rules, kept as they were for groups made with
- * them. Groups made since, and groups their founder moved, use the second
- * rules: see ./roster.ts.
+ * them. Groups made since, and groups moved by their founder with everyone's
+ * device agreeing (./move.ts), use the second rules: see ./roster.ts.
  */
 import { keyImage } from "../crypto/ristretto";
 import { boxOpen, type GroupKeys, keyId } from "../crypto/seal";
@@ -32,7 +32,6 @@ import {
   type Policy,
   type Poll,
   pledgeTag,
-  type RulesEvent,
   SKEW_MS,
   type Vote,
   voteTag,
@@ -100,9 +99,8 @@ export interface GroupView {
   lateMembers: MemberView[];
   /** The membership rules in force. */
   rules: 1 | 2;
-  /** The `rules` event an older group moved with; the founder signed several if `forked`. */
+  /** The `rules` event an older group moved with. */
   rulesId?: string;
-  forked: boolean;
   /** Motions to exclude that are open or passed: what a new event says it has seen. */
   motions: string[];
   /** Every motion known, whatever became of it. */
@@ -154,8 +152,8 @@ export function fold(
   now = Date.now(),
   /** Our key images by tag, kept across folds (each costs a hash to the curve and a product). */
   images: Map<string, string> = new Map(),
-  /** For a group made under the first rules: the `rules` event this device follows (null: none). */
-  follow?: string | null,
+  /** For a group made under the first rules: the `rules` event this device follows (./move.ts). */
+  follow?: string,
 ): GroupView {
   const myImage = (kind: string, id: string, tag: Uint8Array): string => {
     const k = `${kind}:${id}`;
@@ -179,7 +177,6 @@ export function fold(
     needsGrant: [],
     lateMembers: [],
     rules: 1,
-    forked: false,
     motions: [],
     knownMotions: new Set(),
     passBatches: [],
@@ -195,11 +192,8 @@ export function fold(
   const votes = new Map<string, [string, Vote][]>();
   const pledges = new Map<string, [string, Pledge][]>();
   const items: Item[] = [];
-  const moves: [string, RulesEvent][] = [];
   for (const [id, ev] of events) {
     if (!valid.has(id)) continue;
-    if (ev.t === "rules" && ev.by === genesis.founder.key && ev.members.includes(ev.by))
-      moves.push([id, ev]);
     if (ev.t === "vote") {
       const list = votes.get(ev.poll) ?? [];
       list.push([id, ev]);
@@ -217,16 +211,10 @@ export function fold(
   items.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   // The second rules: from the genesis, or from the point the founder fixed.
-  moves.sort(([ia, a], [ib, b]) => a.ts - b.ts || (ia < ib ? -1 : 1));
-  const move =
-    genesis.t === "genesis/2" || follow === null
-      ? undefined
-      : (moves.find(([id]) => id === follow) ?? moves[0]);
+  const followed = genesis.t === "genesis" && follow ? events.get(follow) : undefined;
+  const move = followed?.t === "rules" && valid.has(follow as string) ? followed : undefined;
   view.rules = genesis.t === "genesis/2" || move ? 2 : 1;
-  if (move) {
-    view.rulesId = move[0];
-    view.forked = moves.length > 1;
-  }
+  if (move) view.rulesId = follow as string;
 
   const roster = new Map<string, MemberView>();
   const batches = new Map<string, PassBatchView>();
@@ -289,7 +277,7 @@ export function fold(
   const late = new Set<string>();
 
   const replaySecond = () => {
-    const from = move?.[1];
+    const from = move;
     const admits: [string, Admit][] = [];
     const known: Motion[] = [];
     for (const it of items) {

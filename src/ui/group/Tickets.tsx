@@ -168,6 +168,6 @@ export function TicketDesk(props: { s: GroupSession; view: GroupView }): JSX.Ele
 /** The invitation link: its text first (to send), the QR code on demand (to show in person). */
 export function InviteLink(props: { s: GroupSession }): JSX.Element {
   const { s } = props;
-  const link = inviteLink({ secret: fromB64u(s.record.secret), genesisId: s.record.genesisId });
+  const link = inviteLink(s.invitation());
   return <CodeBox code={link} label={t("inviteTitle")} testId="invite-link" qr="toggle" share />;
 }

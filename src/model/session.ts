@@ -22,6 +22,7 @@ import type { TransportStatus, WebSocketCtor } from "../signal/types";
 import {
   createAction,
   createAdmit,
+  createAgree,
   createGenesis,
   createKeyEvents,
   createPassBatch,
@@ -41,6 +42,7 @@ import {
 } from "./author";
 import type { Invitation } from "./codes";
 import {
+  type Admit,
   type AgoraEvent,
   asCard,
   CONTROL,
@@ -51,11 +53,13 @@ import {
   parseEvent,
   passTag,
   type RequestEvent,
+  type RulesEvent,
   requestContext,
   signedMessage,
   type Vouch,
 } from "./events";
 import { currentRing, fold, type GroupView } from "./group";
+import { type Choice, chooseMove, follows, type Move, readMoves } from "./move";
 import { vouchQuorum } from "./roster";
 import type { Store } from "./store";
 import { Swarm, wireId } from "./swarm";
@@ -90,8 +94,13 @@ export interface GroupRecord {
   joinedAt: number;
   /** When this device last had the relays' history (seconds), to ask only for what is newer. */
   syncedAt?: number;
-  /** An older group: the founder's `rules` event this device follows ("" if it was refused). */
+  /**
+   * An older group: the founder's `rules` event this device follows, or that its invitation named
+   * ("": none; see ./move.ts).
+   */
   rules?: string;
+  /** Such events this device had heard of before it asked to join. */
+  heard?: string[];
   /** Our anonymous events no relay has taken yet (wire ids), sent again until one does. */
   unsent?: string[];
 }
@@ -124,6 +133,13 @@ export interface SessionHooks {
   onRecord(rec: GroupRecord): void;
 }
 
+/** An older group on its way to the second rules. */
+export interface PendingMove {
+  id: string;
+  /** Keys of the members whose device has not agreed yet. */
+  missing: string[];
+}
+
 const MIN_DELAY = 1000;
 /** How often what no relay took yet is sent again. */
 const RETRY_MS = 60_000;
@@ -147,6 +163,10 @@ export class GroupSession {
   readonly storageFailed = signal(false);
   /** Our anonymous events waiting for a relay. */
   readonly waiting = signal(0);
+  /** The founder's proposal to move this group, while devices are missing. */
+  readonly pendingMove = signal<PendingMove | null>(null);
+  /** This device cannot tell which list of members is right: a fresh invitation says. */
+  readonly doubt = signal(false);
   /** Bumped whenever the record changes (pending ticket, scheduled admission…). */
   readonly recordRev = signal(0);
 
@@ -172,6 +192,7 @@ export class GroupSession {
   private readonly releases = new Set<ReturnType<typeof setTimeout>>();
   private relaysUp = 0;
   private retry: ReturnType<typeof setInterval> | undefined;
+  private moves: Move[] = [];
 
   constructor(
     public record: GroupRecord,
@@ -361,6 +382,8 @@ export class GroupSession {
         }
         this.collectVouches(valid);
         this.collectRequests();
+        // An admission that was due while we could not tell whose group this is.
+        if (this.record.pendingAdmit && !this.admitting) this.scheduleAdmit();
       } while (this.again && !this.closed);
     } finally {
       this.recomputing = false;
@@ -370,6 +393,7 @@ export class GroupSession {
 
   /** Folds what is known valid now and shows it. */
   private show(valid: ReadonlySet<string>): GroupView {
+    const { follow, doubt } = this.choose(valid);
     const view = fold(
       this.g,
       this.record.genesisId,
@@ -378,45 +402,136 @@ export class GroupSession {
       this.me,
       Date.now(),
       this.images,
-      this.followed(),
+      follow,
     );
     this.view.value = view;
+    this.doubt.value = doubt;
+    if (view.me && view.rulesId && this.record.rules !== view.rulesId)
+      this.updateRecord({ rules: view.rulesId });
+    const founder = view.genesis?.founder.key;
+    const last =
+      view.rules === 1 && view.members.some((m) => m.key === founder)
+        ? this.lastMove(() => true)
+        : undefined;
+    this.pendingMove.value = last?.missing.length ? { id: last.id, missing: last.missing } : null;
     if (view.genesis && view.genesis.name !== this.record.name)
       this.updateRecord({ name: view.genesis.name });
     this.planDeadline(view);
     return view;
   }
 
-  /**
-   * The founder's move to the second rules this device follows. A device that was there before
-   * follows the first one it sees while the founder is a member, for good; one that joined after
-   * has no memory to compare with, and takes the founder's word.
-   */
-  private followed(): string | null | undefined {
-    const known = this.record.rules;
-    if (known !== undefined) return known === "" ? null : known;
-    const before = this.view.value;
-    const founder = before?.genesis?.founder.key;
-    if (!founder || before?.rules === 2) return undefined;
-    let first: [string, number] | undefined;
-    for (const [id, ev] of this.events) {
-      if (ev.t !== "rules" || ev.by !== founder || !this.verifier.verdict(id)) continue;
-      if (!first || ev.ts < first[1] || (ev.ts === first[1] && id < first[0])) first = [id, ev.ts];
-    }
-    if (!first) return undefined;
-    const out = before.excluded.some((m) => m.key === founder);
-    const rules = out && this.record.joinedAt < first[1] ? "" : first[0];
-    this.updateRecord({ rules });
-    return rules === "" ? null : rules;
+  /** Which rules an older group follows, for this device (see ./move.ts). */
+  private choose(valid: ReadonlySet<string>): Choice {
+    const { genesisId } = this.record;
+    const genesis = this.events.get(genesisId);
+    if (genesis?.t !== "genesis" || !valid.has(genesisId)) return { doubt: false };
+    const me = this.me.card.key;
+    const founder = genesis.founder.key;
+    this.moves = readMoves(this.events, valid, founder);
+    if (this.moves.length === 0) return { doubt: false };
+    const heard = new Set(this.record.heard ?? []);
+    const fresh = this.moves.filter((m) => !heard.has(m.id));
+    if (fresh.length && heard.size < 64 && !this.askedToJoin())
+      this.updateRecord({ heard: [...heard, ...fresh.map((m) => m.id)] });
+    return chooseMove({
+      moves: this.moves,
+      founder,
+      me,
+      pin: this.record.rules,
+      wasMember: (id) => !this.record.heard?.includes(id),
+      first: () => {
+        // What says which motions it knew of was written after the move.
+        const before = [...this.events].filter(
+          ([, ev]) => !((ev.t === "poll" || ev.t === "admit") && ev.seen),
+        );
+        const view = fold(this.g, genesisId, new Map(before), valid, undefined);
+        return { members: view.members.map((m) => m.key) };
+      },
+    });
   }
 
-  /** The founder moves an older group to the second rules, from the members this device sees. */
+  /** Whether an admission of ours is out, or we founded the group. */
+  private askedToJoin(): boolean {
+    const me = this.me.card.key;
+    for (const ev of this.events.values()) {
+      if (ev.t === "admit" && ev.member.key === me) return true;
+      if ((ev.t === "genesis" || ev.t === "genesis/2") && ev.founder.key === me) return true;
+    }
+    return false;
+  }
+
+  /** The last of the founder's proposals that `keep` keeps. */
+  private lastMove(keep: (m: Move) => boolean): Move | undefined {
+    const some = this.moves.filter(keep);
+    return some.find((m) => !some.some((x) => follows(this.moves, x, m)));
+  }
+
+  /** What an invitation from this device says. */
+  invitation(): Invitation {
+    const inv: Invitation = {
+      secret: fromB64u(this.record.secret),
+      genesisId: this.record.genesisId,
+    };
+    const view = this.view.value;
+    if (view?.rulesId) inv.rules = view.rulesId;
+    else if (view?.rules === 1 && !this.doubt.value && this.moves.some((m) => !m.missing.length))
+      inv.rules = "";
+    return inv;
+  }
+
+  /** A fresh invitation says which list of members to start from, where this device could not tell. */
+  pinMove(rules: string | undefined): void {
+    if (rules === undefined || !this.doubt.value) return;
+    this.updateRecord({ rules });
+    this.schedule();
+  }
+
+  /** Whether the founder's proposal is about the members and exclusions this device holds. */
+  private matches(view: GroupView, ev: RulesEvent): boolean {
+    const shape = (l: readonly { key: string; at: number }[]) =>
+      l
+        .map((x) => `${x.key}:${x.at}`)
+        .sort()
+        .join();
+    return (
+      ev.members.join() === currentRing(view).join() &&
+      shape(ev.excluded) ===
+        shape(view.excluded.map((m) => ({ key: m.key, at: m.excludedAt as number })))
+    );
+  }
+
+  /**
+   * The founder proposes to move an older group to the second rules, from the members this device
+   * sees. It takes effect once the device of each of them agreed, which they do by themselves; if
+   * the members change in the meantime, this device proposes again.
+   */
   async moveToSecondRules(): Promise<void> {
     const view = this.requireMember();
     if (view.rules === 2 || view.genesis?.founder.key !== this.me.card.key)
       throw new Error("only the founder of an older group can");
+    const last = this.lastMove(() => true);
+    if (last && this.matches(view, last.ev)) return;
     const excluded = view.excluded.map((m) => ({ key: m.key, at: m.excludedAt as number }));
-    await this.publish(createRules(this.g, this.me, currentRing(view), excluded));
+    await this.publish(
+      createRules(this.g, this.me, currentRing(view), excluded, Date.now(), last?.id),
+    );
+  }
+
+  /** What this device does by itself for a move: agree to it, or as the founder propose again. */
+  private moveStep(view: GroupView): { agree: string } | "propose" | undefined {
+    if (view.rules === 2 || !view.me || this.doubt.value) return undefined;
+    const me = this.me.card.key;
+    if (view.genesis?.founder.key === me) {
+      const last = this.lastMove(() => true);
+      return last && !this.matches(view, last.ev) ? "propose" : undefined;
+    }
+    // Never two that do not replace each other: that is what keeps devices on the same one.
+    const mine = this.lastMove((m) => m.agreed.has(me));
+    const next = this.lastMove(
+      (m) =>
+        !m.agreed.has(me) && this.matches(view, m.ev) && (!mine || follows(this.moves, m, mine)),
+    );
+    return next && { agree: next.id };
   }
 
   /** What our vouch says we know, under the second rules. */
@@ -460,7 +575,7 @@ export class GroupSession {
 
   private collectVouches(valid: ReadonlySet<string>): void {
     const view = this.view.value;
-    if (!view || view.me) {
+    if (!view || view.me || this.doubt.value) {
       if (this.vouches.value.length) this.vouches.value = [];
       return;
     }
@@ -674,6 +789,11 @@ export class GroupSession {
     for (const id of [...this.held]) this.release(id, true);
   }
 
+  /** Folds again: a motion may have closed since. */
+  private refresh(): GroupView {
+    return this.show(this.verifier.valid(this.events));
+  }
+
   private persist(id: string, wire: string): void {
     this.store.addWire(this.record.id, id, wire).catch(() => {
       this.storageFailed.value = true;
@@ -681,8 +801,8 @@ export class GroupSession {
   }
 
   private requireMember() {
-    const view = this.view.value;
-    if (!view?.me) throw new Error("not a member yet");
+    const view = this.refresh();
+    if (!view.me) throw new Error("not a member yet");
     return view;
   }
 
@@ -804,7 +924,16 @@ export class GroupSession {
   private async publishPending(at: number): Promise<void> {
     const p = this.record.pendingAdmit;
     const held = p && parseEvent(JSON.parse(p.event));
-    if (held?.t !== "admit") return;
+    if (held?.t !== "admit" || this.doubt.value || this.admitting) return;
+    this.admitting = true;
+    try {
+      await this.publishAdmission(held, at);
+    } finally {
+      this.admitting = false;
+    }
+  }
+
+  private async publishAdmission(held: Admit, at: number): Promise<void> {
     // Signed again with the real time, and with the motions known by now.
     const ev = createAdmit(
       this.g,
@@ -887,13 +1016,17 @@ export class GroupSession {
   private planMaintenance(): void {
     const view = this.view.value;
     if (!view?.me || this.closed || this.net.offline) return;
-    // Two histories signed by the founder: nothing happens by itself anymore.
-    // And a member nobody confirmed since an exclusion leaves it to the others.
-    if (view.forked || view.lateMembers.some((m) => m.key === this.me.card.key)) return;
-    if (!view.needsRekey && view.needsGrant.length === 0 && this.toSecond(view).length === 0)
+    // A member nobody confirmed since an exclusion leaves it to the others.
+    if (view.lateMembers.some((m) => m.key === this.me.card.key)) return;
+    if (
+      !view.needsRekey &&
+      view.needsGrant.length === 0 &&
+      this.toSecond(view).length === 0 &&
+      !this.moveStep(view)
+    )
       return;
     if (this.maintenance) return;
-    // Someone is waiting to get in when all there is to do is to witness a vouch.
+    // Someone is waiting when all there is to do is to witness a vouch or agree to a move.
     const waited = !view.needsRekey && view.needsGrant.length === 0;
     const delay =
       this.net.maintenanceDelay?.() ??
@@ -908,8 +1041,8 @@ export class GroupSession {
   async maintain(): Promise<void> {
     const view = this.view.value;
     if (!view?.me || this.closed) return;
+    if (view.lateMembers.some((m) => m.key === this.me.card.key)) return;
     const late = new Set(view.lateMembers.map((m) => m.key));
-    if (view.forked || late.has(view.me.key)) return;
     const known = view.members.filter((m) => !late.has(m.key) && m.boxKey);
     const events = view.needsRekey
       ? createKeyEvents(this.g, this.me, randomBytes(32), known)
@@ -917,6 +1050,9 @@ export class GroupSession {
         ? createKeyEvents(this.g, this.me, view.currentKey, view.needsGrant)
         : [];
     for (const ev of events) await this.publish(ev);
+    const step = this.moveStep(this.refresh());
+    if (step === "propose") await this.moveToSecondRules();
+    else if (step) await this.publish(createAgree(this.g, this.me, step.agree));
     for (const card of this.toSecond(view)) {
       const seen = this.requireMember().motions;
       await this.publish(createVouchEvent(this.g, this.me, card, Date.now(), { seen, auto: true }));
@@ -929,7 +1065,7 @@ export class GroupSession {
    * was alone gets a second witness too.
    */
   private toSecond(view: GroupView): MemberCard[] {
-    if (view.rules === 1 || !view.me || view.forked || view.members.length < 2) return [];
+    if (view.rules === 1 || !view.me || view.members.length < 2) return [];
     const members = new Set(view.members.map((m) => m.key));
     const out = new Set(view.excluded.map((m) => m.key));
     const by = new Map<string, { card: MemberCard; voters: Set<string>; given: boolean }>();
@@ -1027,6 +1163,7 @@ export function joinRecord(inv: Invitation, memberName?: string): GroupRecord {
     boxKey: toB64u(box.pub),
     joinedAt: Date.now(),
   };
+  if (inv.rules !== undefined) record.rules = inv.rules;
   if (memberName) record.memberName = memberName;
   return record;
 }

@@ -5,7 +5,7 @@ import { serveApp } from "../../test/serve";
 import { schnorrSign } from "../crypto/ristretto";
 import { boxSeal } from "../crypto/seal";
 import type { SignalConfig } from "../signal/mux";
-import { createRequest, createRules } from "./author";
+import { createRequest } from "./author";
 import { inviteFragment, parseInvite } from "./codes";
 import { DOMAIN, type RequestEvent, requestContext, signedMessage } from "./events";
 import { foundGroup, type GroupRecord, GroupSession, joinRecord, type NetOptions } from "./session";
@@ -528,18 +528,22 @@ test("an older group keeps its rules until its founder moves it; everyone follow
   await expect(w.b.s.moveToSecondRules()).rejects.toThrow("only the founder");
   await w.a.s.moveToSecondRules();
   await w.sync();
+  // It takes everyone's device: Bob's agrees, and Carol's is missing.
+  await w.b.s.maintain();
+  await w.sync();
+  for (const d of w.all) {
+    expect(d.s.view.value?.rules).toBe(1);
+    expect(d.s.pendingMove.value?.missing).toEqual([c.s.me.card.key]);
+  }
+  await c.s.maintain();
+  await w.sync();
   for (const d of w.all) {
     expect(d.s.view.value?.rules).toBe(2);
     expect(d.s.record.rules).toBe(d.s.view.value?.rulesId as string);
+    expect(d.s.pendingMove.value).toBeNull();
     expect(members(d)).toBe("ada,bob,carol");
     expect(d.s.view.value?.polls.map((p) => p.poll.q)).toEqual(["Before?"]);
   }
-  // A second move by the founder is shown, and changes nothing here.
-  const other = createRules(w.a.s.g, w.a.s.me, [w.a.s.me.card.key], [], 1000);
-  await w.a.s.publish(other);
-  await w.sync();
-  expect(c.s.view.value).toMatchObject({ forked: true, rules: 2 });
-  expect(members(c)).toBe("ada,bob,carol");
   w.close();
 });
 
