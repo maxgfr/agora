@@ -28,6 +28,10 @@
         "noDangerouslySetInnerHtml": "error"
       },
       "a11y": {
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": { "inputComponents": ["NumberField"] }
+        },
         "useMediaCaption": "off"
       },
       "suspicious": {

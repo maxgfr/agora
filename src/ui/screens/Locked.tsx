@@ -5,7 +5,7 @@ import { t } from "../i18n";
 
 export function Locked(): JSX.Element {
   const [pass, setPass] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"wrongPassphrase" | "bootError" | null>(null);
   const [busy, setBusy] = useState(false);
   return (
     <form
@@ -13,9 +13,13 @@ export function Locked(): JSX.Element {
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        const ok = await unlock(pass);
-        setBusy(false);
-        setError(!ok);
+        try {
+          setError((await unlock(pass)) ? null : "wrongPassphrase");
+        } catch {
+          setError("bootError");
+        } finally {
+          setBusy(false);
+        }
       }}
     >
       <h1>{t("unlockTitle")}</h1>
@@ -30,7 +34,7 @@ export function Locked(): JSX.Element {
       </label>
       {error && (
         <p class="error" role="alert">
-          {t("wrongPassphrase")}
+          {t(error)}
         </p>
       )}
       <button type="submit" class="btn btn-primary" disabled={busy || !pass}>

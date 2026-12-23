@@ -16,6 +16,7 @@ const fr = {
   cancel: "Annuler",
   copy: "Copier",
   copied: "Copié",
+  copyFailed: "Copie refusée : sélectionnez le texte",
   share: "Partager",
   scan: "Scanner",
   save: "Enregistrer",
@@ -128,6 +129,8 @@ const fr = {
   yesStays: "Un oui à une exclusion ne se reprend pas.",
   yourVote: "Vous avez voté : {c}",
   notInRing: "Vous n'étiez pas membre à la création de ce sondage.",
+  didNotVote: "Vous n'avez pas voté avant la clôture.",
+  closedMeanwhile: "C'était clos avant votre envoi : ce choix n'a pas été envoyé.",
   ringNote:
     "Électeurs possibles : {n} membres, fixés à la création. Chaque voix porte une signature d'anneau : elle prouve qu'elle vient de l'un d'eux, une seule fois, sans dire lequel.",
   motionNeeds: "Il faut {n} oui pour qu'elle passe (plus de la moitié des membres).",
@@ -188,6 +191,8 @@ const fr = {
     "Ces membres n'ont pas ouvert l'application depuis, ou ne l'ont pas mise à jour. D'ici là, les premières règles s'appliquent à tout le monde. Si l'un d'eux n'utilise plus le groupe, proposez son exclusion : la proposition repart ensuite sans lui.",
   excludedMembers: "Membres exclus",
   proposeExclusion: "Proposer l'exclusion",
+  excludeConfirm:
+    "Proposer d'exclure {name} ? Tout le groupe verra la motion, et elle ne peut pas être retirée.",
   // Invite
   inviteTitle: "Lien d'invitation",
   inviteHint:
@@ -231,6 +236,8 @@ const fr = {
   stun: "Serveurs STUN (un par ligne)",
   relayOnlyLabel: "Ne jamais révéler mon adresse IP aux pairs (TURN obligatoire)",
   turn: "Serveur TURN (facultatif)",
+  badServer: "Rien n'est enregistré : « {a} » n'est pas une adresse valable ici.",
+  defaultServers: "Serveurs par défaut",
   wipe: "Tout effacer sur cet appareil",
   wipeConfirm: "Effacer tous vos groupes et vos clés de cet appareil ?",
   updateReady: "Une nouvelle version est prête.",
@@ -327,6 +334,7 @@ const en: Dict = {
   cancel: "Cancel",
   copy: "Copy",
   copied: "Copied",
+  copyFailed: "Not copied: select the text",
   share: "Share",
   scan: "Scan",
   save: "Save",
@@ -433,6 +441,8 @@ const en: Dict = {
   yesStays: "A yes to an exclusion cannot be taken back.",
   yourVote: "You voted: {c}",
   notInRing: "You were not a member when this poll was created.",
+  didNotVote: "You did not vote before it closed.",
+  closedMeanwhile: "It closed before you sent this: your choice was not sent.",
   ringNote:
     "Possible voters: {n} members, fixed when the poll was created. Each vote carries a ring signature: it proves it comes from one of them, only once, without saying which.",
   motionNeeds: "It takes {n} yes to pass (more than half of the members).",
@@ -490,6 +500,8 @@ const en: Dict = {
     "These members have not opened the app since, or have not updated it. Until they do, the first rules apply to everyone. If one of them no longer uses the group, propose their exclusion: the proposal then goes out again without them.",
   excludedMembers: "Excluded members",
   proposeExclusion: "Propose exclusion",
+  excludeConfirm:
+    "Propose to exclude {name}? The whole group will see the motion, and it cannot be taken back.",
   inviteTitle: "Invitation link",
   inviteHint:
     "Anyone with this link can read the group and ask to join, but can only vote once admitted. Send it over a channel you trust.",
@@ -531,6 +543,8 @@ const en: Dict = {
   stun: "STUN servers (one per line)",
   relayOnlyLabel: "Never reveal my IP address to peers (requires TURN)",
   turn: "TURN server (optional)",
+  badServer: 'Nothing was saved: "{a}" is not a valid address here.',
+  defaultServers: "Default servers",
   wipe: "Erase everything on this device",
   wipeConfirm: "Erase all your groups and keys from this device?",
   updateReady: "A new version is ready.",

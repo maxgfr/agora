@@ -59,6 +59,19 @@ export function saveSettings(next: Partial<Settings>): boolean {
   }
 }
 
+/** The first of `list` that is not an address in one of `schemes` ("wss:"), if any. */
+export function badAddress(list: readonly string[], schemes: readonly string[]): string | null {
+  const fits = (s: string) => {
+    try {
+      const u = new URL(s);
+      return schemes.includes(u.protocol) && u.href.length > u.protocol.length;
+    } catch {
+      return false;
+    }
+  };
+  return list.find((s) => !fits(s)) ?? null;
+}
+
 /** Every key of agora's own (`agora.…`); the other sites of the origin keep theirs. */
 export const OWN_PREFIX = "agora.";
 

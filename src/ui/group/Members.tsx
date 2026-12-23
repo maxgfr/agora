@@ -310,6 +310,7 @@ export function Members(props: { s: GroupSession; view: GroupView }): JSX.Elemen
                     class="btn btn-small btn-danger-ghost"
                     disabled={busy}
                     onClick={() => {
+                      if (!confirm(t("excludeConfirm", { name: m.name ?? t("unnamed") }))) return;
                       void run(async () => {
                         const id = await s.createPoll({
                           q: t("motionAbout", { name: m.name ?? t("unnamed") }),

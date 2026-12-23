@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { blocks, diag, report } from "../../app/diag";
-import { saveSettings, settings } from "../../app/settings";
+import { badAddress, DEFAULT_SETTINGS, saveSettings, settings } from "../../app/settings";
 import {
   groups,
   locked,
@@ -23,25 +23,32 @@ const lines = (s: string) =>
 function Lock(): JSX.Element {
   const [a, setA] = useState("");
   const [b, setB] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"mismatch" | "saveFailed" | null>(null);
   const [busy, setBusy] = useState(false);
+  const change = async (pass: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setPassphrase(pass);
+      setA("");
+      setB("");
+    } catch {
+      setError("saveFailed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const problem = error && (
+    <p class="error" role="alert">
+      {t(error)}
+    </p>
+  );
   if (locked.value) {
     return (
       <div class="stack">
         <p class="ok-line">{t("lockedOn")}</p>
-        <button
-          type="button"
-          class="btn"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await setPassphrase(null);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
+        {problem}
+        <button type="button" class="btn" disabled={busy} onClick={() => void change(null)}>
           {t("removeLock")}
         </button>
       </div>
@@ -50,20 +57,10 @@ function Lock(): JSX.Element {
   return (
     <form
       class="stack"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        if (a !== b) {
-          setError(true);
-          return;
-        }
-        setBusy(true);
-        try {
-          await setPassphrase(a);
-          setA("");
-          setB("");
-        } finally {
-          setBusy(false);
-        }
+        if (a !== b) setError("mismatch");
+        else void change(a);
       }}
     >
       <label class="field">
@@ -85,7 +82,7 @@ function Lock(): JSX.Element {
           onInput={(e) => setB(e.currentTarget.value)}
         />
       </label>
-      {error && <p class="error">{t("mismatch")}</p>}
+      {problem}
       <button type="submit" class="btn" disabled={busy || a.length < 8}>
         {t("setLock")}
       </button>
@@ -97,7 +94,7 @@ function Diagnostics(): JSX.Element {
   void sessionsVersion.value;
   const list = blocks.value;
   const worst = list.reduce((m, b) => Math.max(m, b.ms), 0);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"copied" | "copyFailed" | null>(null);
   const extra = {
     groups: groups.value.length,
     sessions: groups.value.map((g) => {
@@ -128,14 +125,14 @@ function Diagnostics(): JSX.Element {
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(report(extra));
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
+            setCopied("copied");
+            setTimeout(() => setCopied(null), 1500);
           } catch {
-            // clipboard refused
+            setCopied("copyFailed");
           }
         }}
       >
-        {copied ? t("copied") : t("diagCopy")}
+        {t(copied ?? "diagCopy")}
       </button>
     </section>
   );
@@ -151,6 +148,7 @@ export function SettingsScreen(): JSX.Element {
   const [turn, setTurn] = useState(s.turn ?? { url: "", username: "", credential: "" });
   const [saved, setSaved] = useState(false);
   const [notStored, setNotStored] = useState(false);
+  const [bad, setBad] = useState<string | null>(null);
 
   return (
     <div class="stack narrow">
@@ -182,8 +180,15 @@ export function SettingsScreen(): JSX.Element {
       </section>
       <form
         class="card stack"
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
+          const ws = location.hostname === "localhost" ? ["wss:", "ws:"] : ["wss:"];
+          const wrong =
+            badAddress([...lines(relays), ...lines(trackers)], ws) ??
+            badAddress(lines(stun), ["stun:", "stuns:"]) ??
+            badAddress(lines(turn.url), ["turn:", "turns:"]);
+          setBad(wrong);
+          if (wrong) return;
           const stored = saveSettings({
             relays: lines(relays),
             trackers: lines(trackers),
@@ -192,7 +197,7 @@ export function SettingsScreen(): JSX.Element {
             relayOnly,
             turn: turn.url.trim() ? { ...turn, url: turn.url.trim() } : null,
           });
-          restartSessions();
+          void restartSessions();
           setNotStored(!stored);
           if (!stored) return;
           setSaved(true);
@@ -270,8 +275,24 @@ export function SettingsScreen(): JSX.Element {
           <button type="submit" class="btn btn-primary">
             {t("save")}
           </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            onClick={() => {
+              setRelays(DEFAULT_SETTINGS.relays.join("\n"));
+              setTrackers(DEFAULT_SETTINGS.trackers.join("\n"));
+              setStun(DEFAULT_SETTINGS.stun.join("\n"));
+            }}
+          >
+            {t("defaultServers")}
+          </button>
           {saved && <span class="ok-line">{t("saved")}</span>}
         </div>
+        {bad && (
+          <p class="error" role="alert">
+            {t("badServer", { a: bad })}
+          </p>
+        )}
         {notStored && (
           <p class="error" role="alert">
             {t("settingsNotStored")}

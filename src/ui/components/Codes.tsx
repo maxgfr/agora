@@ -8,7 +8,7 @@ import { QrCode } from "./QrCode";
 const QrScanner = lazy(() => import("./QrScanner").then((m) => ({ default: m.QrScanner })));
 
 export function CopyButton(props: { text: string; testId?: string }): JSX.Element {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<"copied" | "copyFailed" | null>(null);
   return (
     <button
       type="button"
@@ -17,14 +17,15 @@ export function CopyButton(props: { text: string; testId?: string }): JSX.Elemen
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(props.text);
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
+          setDone("copied");
+          setTimeout(() => setDone(null), 1500);
         } catch {
-          // clipboard refused: the text stays selectable
+          // Clipboard refused: say so, the text can still be selected.
+          setDone("copyFailed");
         }
       }}
     >
-      {done ? t("copied") : t("copy")}
+      {t(done ?? "copy")}
     </button>
   );
 }
@@ -124,6 +125,7 @@ export function CodeInput(props: {
             onResult={(v) => {
               setScanning(false);
               void run(v);
+              return true;
             }}
             onCancel={() => setScanning(false)}
           />

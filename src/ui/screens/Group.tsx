@@ -97,6 +97,33 @@ function Searching(props: { s: GroupSession }): JSX.Element {
   );
 }
 
+function Leave(props: { id: string }): JSX.Element {
+  const { busy, error, run } = useAction();
+  return (
+    <div class="danger-zone stack">
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        class="btn btn-small btn-danger-ghost"
+        disabled={busy}
+        onClick={() => {
+          if (!confirm(t("leaveConfirm"))) return;
+          void run(async () => {
+            await leaveGroup(props.id);
+            go({ name: "home" }, { replace: true });
+          });
+        }}
+      >
+        {t("leave")}
+      </button>
+    </div>
+  );
+}
+
 export function GroupScreen(props: { id: string; tab: GroupTab; item?: string }): JSX.Element {
   void sessionsVersion.value;
   const s = session(props.id);
@@ -125,7 +152,7 @@ export function GroupScreen(props: { id: string; tab: GroupTab; item?: string })
           ← {t("back")}
         </Link>
         <h1 data-testid="group-name">{genesis?.name ?? "…"}</h1>
-        {genesis?.about && <p class="lead">{genesis.about}</p>}
+        {genesis?.about && <p class="lead prose">{genesis.about}</p>}
         <Status s={s} />
       </div>
       <Waiting s={s} />
@@ -177,19 +204,7 @@ export function GroupScreen(props: { id: string; tab: GroupTab; item?: string })
           {tab === "members" && <Members s={s} view={view} />}
         </>
       )}
-      <div class="danger-zone">
-        <button
-          type="button"
-          class="btn btn-small btn-danger-ghost"
-          onClick={async () => {
-            if (!confirm(t("leaveConfirm"))) return;
-            await leaveGroup(props.id);
-            go({ name: "home" }, { replace: true });
-          }}
-        >
-          {t("leave")}
-        </button>
-      </div>
+      <Leave id={props.id} />
     </div>
   );
 }

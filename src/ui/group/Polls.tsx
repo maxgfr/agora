@@ -1,10 +1,11 @@
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_OPTIONS } from "../../model/events";
 import type { GroupView, PollView } from "../../model/group";
 import type { GroupSession } from "../../model/session";
 import { Link } from "../components/Link";
 import { useAction } from "../components/useAction";
+import { useDraft } from "../components/useDraft";
 import { CLOSE_HOURS, duration, t, when } from "../i18n";
 
 export function memberName(view: GroupView, key: string): string {
@@ -28,10 +29,29 @@ export function CloseSelect(props: { hours: number; onChange: (h: number) => voi
 }
 
 function NewPoll(props: { s: GroupSession; onDone: () => void }): JSX.Element {
-  const [q, setQ] = useState("");
-  const [options, setOptions] = useState(["", ""]);
-  const [multi, setMulti] = useState(false);
-  const [hours, setHours] = useState(72);
+  const draft = useDraft(`poll:${props.s.record.id}`, {
+    q: "",
+    options: ["", ""],
+    multi: false,
+    hours: 72,
+  });
+  const { q, options, multi, hours } = draft.value;
+  const edit = (patch: Partial<typeof draft.value>) => draft.set({ ...draft.value, ...patch });
+  const answers = useRef<HTMLFieldSetElement>(null);
+  const [focus, setFocus] = useState<number | null>(null);
+  useEffect(() => {
+    if (focus === null) return;
+    answers.current?.querySelectorAll("input")[focus]?.focus();
+    setFocus(null);
+  }, [focus]);
+  /** Goes to the answer after `i`, or adds one. */
+  const next = (i: number) => {
+    if (i + 1 === options.length) {
+      if (options.length >= MAX_OPTIONS || !options[i]?.trim()) return;
+      edit({ options: [...options, ""] });
+    }
+    setFocus(i + 1);
+  };
   const { busy, error, run } = useAction();
   const valid = q.trim() && options.filter((o) => o.trim()).length >= 2;
   return (
@@ -46,6 +66,7 @@ function NewPoll(props: { s: GroupSession; onDone: () => void }): JSX.Element {
             multi,
             closes: Date.now() + hours * 3_600_000,
           });
+          draft.drop();
           props.onDone();
         });
       }}
@@ -58,10 +79,10 @@ function NewPoll(props: { s: GroupSession; onDone: () => void }): JSX.Element {
           maxLength={2000}
           value={q}
           data-testid="poll-q"
-          onInput={(e) => setQ(e.currentTarget.value)}
+          onInput={(e) => edit({ q: e.currentTarget.value })}
         />
       </label>
-      <fieldset class="stack-tight">
+      <fieldset class="stack-tight" ref={answers}>
         <legend>{t("options")}</legend>
         {options.map((o, i) => (
           <input
@@ -72,9 +93,14 @@ function NewPoll(props: { s: GroupSession; onDone: () => void }): JSX.Element {
             placeholder={t("optionN", { n: i + 1 })}
             data-testid={`poll-option-${i}`}
             onInput={(e) => {
-              const next = [...options];
-              next[i] = e.currentTarget.value;
-              setOptions(next);
+              const text = e.currentTarget.value;
+              edit({ options: options.map((x, j) => (j === i ? text : x)) });
+            }}
+            onKeyDown={(e) => {
+              // Enter here means "next answer": a poll sent by accident cannot be taken back.
+              if (e.key !== "Enter" || e.isComposing) return;
+              e.preventDefault();
+              next(i);
             }}
           />
         ))}
@@ -82,7 +108,10 @@ function NewPoll(props: { s: GroupSession; onDone: () => void }): JSX.Element {
           <button
             type="button"
             class="btn btn-small btn-ghost"
-            onClick={() => setOptions([...options, ""])}
+            onClick={() => {
+              edit({ options: [...options, ""] });
+              setFocus(options.length);
+            }}
           >
             + {t("addOption")}
           </button>
@@ -92,11 +121,11 @@ function NewPoll(props: { s: GroupSession; onDone: () => void }): JSX.Element {
         <input
           type="checkbox"
           checked={multi}
-          onChange={(e) => setMulti(e.currentTarget.checked)}
+          onChange={(e) => edit({ multi: e.currentTarget.checked })}
         />
         <span>{t("multi")}</span>
       </label>
-      <CloseSelect hours={hours} onChange={setHours} />
+      <CloseSelect hours={hours} onChange={(h) => edit({ hours: h })} />
       {error && (
         <p class="error" role="alert">
           {error}
@@ -106,7 +135,14 @@ function NewPoll(props: { s: GroupSession; onDone: () => void }): JSX.Element {
         <button type="submit" class="btn btn-primary" disabled={busy || !valid}>
           {t("publish")}
         </button>
-        <button type="button" class="btn btn-ghost" onClick={props.onDone}>
+        <button
+          type="button"
+          class="btn btn-ghost"
+          onClick={() => {
+            draft.drop();
+            props.onDone();
+          }}
+        >
           {t("cancel")}
         </button>
       </div>
@@ -122,17 +158,17 @@ function pollTitle(view: GroupView, pv: PollView): string {
 
 export function Polls(props: { s: GroupSession; view: GroupView }): JSX.Element {
   const { s, view } = props;
-  const [creating, setCreating] = useState(false);
+  const creating = useDraft(`poll-form:${s.record.id}`, false);
   return (
     <section class="stack">
-      {creating ? (
-        <NewPoll s={s} onDone={() => setCreating(false)} />
+      {creating.value ? (
+        <NewPoll s={s} onDone={creating.drop} />
       ) : (
-        <button type="button" class="btn btn-primary" onClick={() => setCreating(true)}>
+        <button type="button" class="btn btn-primary" onClick={() => creating.set(true)}>
           + {t("newPoll")}
         </button>
       )}
-      {view.polls.length === 0 && !creating && <p class="hint">{t("noPolls")}</p>}
+      {view.polls.length === 0 && !creating.value && <p class="hint">{t("noPolls")}</p>}
       <ul class="tiles" data-testid="polls">
         {view.polls.map((pv) => (
           <li key={pv.id}>
@@ -188,8 +224,14 @@ function Results(props: { pv: PollView }): JSX.Element {
 export function PollDetail(props: { s: GroupSession; view: GroupView; id: string }): JSX.Element {
   const { s, view } = props;
   const pv = view.polls.find((p) => p.id === props.id);
-  const [choice, setChoice] = useState<number[]>([]);
-  const [editing, setEditing] = useState(false);
+  // Picked but not sent: kept while the group restarts (a phone waking up), never written.
+  const picked = useDraft<{ choice: number[]; editing: boolean }>(
+    `choice:${s.record.id}:${props.id}`,
+    { choice: [], editing: false },
+    false,
+  );
+  const { choice, editing } = picked.value;
+  const [late, setLate] = useState(false);
   const { busy, error, run } = useAction();
   if (!pv) {
     return (
@@ -207,10 +249,13 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
   const inRing = pv.poll.ring.includes(s.me.card.key);
   // Under the second rules a yes to an exclusion counts for good: say so before, not after.
   const settled = pv.yesStays && pv.mine?.choice[0] === 0;
-  const canVote = inRing && !pv.closed && (!pv.mine || editing);
+  // By the clock too: the view only follows once a timer fired, late on a phone that slept.
+  const closed = pv.closed || Date.now() >= pv.poll.closes;
+  const canVote = inRing && !closed && (!pv.mine || editing);
   const toggle = (i: number) => {
-    if (!pv.poll.multi) setChoice([i]);
-    else setChoice(choice.includes(i) ? choice.filter((c) => c !== i) : [...choice, i].sort());
+    const rest = choice.filter((c) => c !== i);
+    const next = !pv.poll.multi ? [i] : choice.includes(i) ? rest : [...rest, i];
+    picked.set({ choice: next, editing });
   };
   return (
     <section class="stack">
@@ -224,7 +269,7 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
         {pv.poll.exclude && <span class="badge badge-warn">{t("motion")}</span>}
         <h2 data-testid="poll-title">{pollTitle(view, pv)}</h2>
         {pv.poll.exclude && <p class="hint">{t("motionHint")}</p>}
-        {pv.needed !== undefined && !pv.closed && (
+        {pv.needed !== undefined && !closed && (
           <p class="hint" data-testid="motion-needs">
             {t("motionNeeds", { n: pv.needed })}
             {pv.yesStays && ` ${t("yesStays")}`}
@@ -234,7 +279,7 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
         <p class="tile-meta">
           <span data-testid="voters">{t("voters", { n: pv.voters, m: pv.poll.ring.length })}</span>
           <span>·</span>
-          <span>{pv.closed ? t("closed") : t("closesAt", { t: when(pv.poll.closes) })}</span>
+          <span>{closed ? t("closed") : t("closesAt", { t: when(pv.poll.closes) })}</span>
           {pv.passed !== undefined && (
             <span class={pv.passed ? "badge badge-warn" : "badge"}>
               {pv.passed ? t("passed") : t("rejected")}
@@ -246,10 +291,13 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
             class="stack"
             onSubmit={(e) => {
               e.preventDefault();
+              if (Date.now() >= pv.poll.closes) {
+                setLate(true);
+                return;
+              }
               void run(async () => {
                 await s.vote(pv.id, choice);
-                setEditing(false);
-                setChoice([]);
+                picked.drop();
               });
             }}
           >
@@ -272,7 +320,7 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
                 {t("vote")}
               </button>
               {editing && (
-                <button type="button" class="btn btn-ghost" onClick={() => setEditing(false)}>
+                <button type="button" class="btn btn-ghost" onClick={picked.drop}>
                   {t("cancel")}
                 </button>
               )}
@@ -285,20 +333,23 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
                 {t("yourVote", { c: pv.mine.choice.map((c) => pv.poll.options[c]).join(", ") })}
               </p>
             )}
-            {pv.mine && !pv.closed && inRing && !settled && (
+            {pv.mine && !closed && inRing && !settled && (
               <button
                 type="button"
                 class="btn btn-small"
-                onClick={() => {
-                  setChoice(pv.mine?.choice ?? []);
-                  setEditing(true);
-                }}
+                onClick={() => picked.set({ choice: pv.mine?.choice ?? [], editing: true })}
               >
                 {t("changeVote")}
               </button>
             )}
             {!inRing && <p class="hint">{t("notInRing")}</p>}
+            {inRing && closed && !pv.mine && <p class="hint">{t("didNotVote")}</p>}
           </>
+        )}
+        {late && (
+          <p class="error" role="alert">
+            {t("closedMeanwhile")}
+          </p>
         )}
         {error && (
           <p class="error" role="alert">

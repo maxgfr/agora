@@ -21,12 +21,28 @@ export function ScanSheet(): JSX.Element | null {
   };
   useEffect(() => {
     if (!open) return;
+    const from = document.activeElement;
     dialog.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
+      if (e.key !== "Tab" || !dialog.current) return;
+      // The page behind is out of reach: Tab goes round inside the sheet.
+      const all = [
+        ...dialog.current.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), input, textarea, a[href]",
+        ),
+      ];
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      const edge = e.shiftKey ? at <= 0 : at === -1 || at === all.length - 1;
+      if (!edge) return;
+      e.preventDefault();
+      all.at(e.shiftKey ? -1 : 0)?.focus();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (from instanceof HTMLElement) from.focus({ preventScroll: true });
+    };
   }, [open]);
   if (!open) return null;
   /** A pasted code: the field shows the error itself. */
@@ -37,9 +53,10 @@ export function ScanSheet(): JSX.Element | null {
     return null;
   };
   /** A code from the camera: the error shows above the field. */
-  const scanned = (text: string) => {
+  const scanned = (text: string): boolean => {
     const err = take(text);
     setError(err);
+    return !err;
   };
   return (
     <div class="sheet-backdrop">

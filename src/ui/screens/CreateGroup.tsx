@@ -3,15 +3,21 @@ import { useState } from "preact/hooks";
 import { createGroup, go } from "../../app/state";
 import { MAX_MEMBERS } from "../../model/events";
 import { Link } from "../components/Link";
+import { NumberField } from "../components/NumberField";
+import { useDraft } from "../components/useDraft";
 import { t } from "../i18n";
 
 export function CreateGroup(): JSX.Element {
-  const [name, setName] = useState("");
-  const [about, setAbout] = useState("");
-  const [memberName, setMemberName] = useState("");
-  const [vouch, setVouch] = useState(true);
-  const [k, setK] = useState(2);
-  const [ticket, setTicket] = useState(false);
+  const draft = useDraft("group", {
+    name: "",
+    about: "",
+    memberName: "",
+    vouch: true,
+    k: 2,
+    ticket: false,
+  });
+  const { name, about, memberName, vouch, k, ticket } = draft.value;
+  const edit = (patch: Partial<typeof draft.value>) => draft.set({ ...draft.value, ...patch });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,6 +36,7 @@ export function CreateGroup(): JSX.Element {
         organizer: ticket,
         memberName: memberName.trim(),
       });
+      draft.drop();
       go({ name: "group", id, tab: "members" }, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -50,7 +57,7 @@ export function CreateGroup(): JSX.Element {
           maxLength={64}
           value={name}
           placeholder={t("groupNamePh")}
-          onInput={(e) => setName(e.currentTarget.value)}
+          onInput={(e) => edit({ name: e.currentTarget.value })}
         />
       </label>
       <label class="field">
@@ -59,7 +66,7 @@ export function CreateGroup(): JSX.Element {
           rows={2}
           maxLength={2000}
           value={about}
-          onInput={(e) => setAbout(e.currentTarget.value)}
+          onInput={(e) => edit({ about: e.currentTarget.value })}
         />
       </label>
       <label class="field">
@@ -68,7 +75,7 @@ export function CreateGroup(): JSX.Element {
           required
           maxLength={64}
           value={memberName}
-          onInput={(e) => setMemberName(e.currentTarget.value)}
+          onInput={(e) => edit({ memberName: e.currentTarget.value })}
         />
         <small class="hint">{t("yourNameHint")}</small>
       </label>
@@ -79,7 +86,7 @@ export function CreateGroup(): JSX.Element {
           <input
             type="checkbox"
             checked={vouch}
-            onChange={(e) => setVouch(e.currentTarget.checked)}
+            onChange={(e) => edit({ vouch: e.currentTarget.checked })}
           />
           <span>
             <strong>{t("byVouch")}</strong>
@@ -89,15 +96,7 @@ export function CreateGroup(): JSX.Element {
         {vouch && (
           <label class="field inline">
             <span>{t("vouchCount")}</span>
-            <input
-              type="number"
-              min={1}
-              max={MAX_MEMBERS}
-              value={k}
-              onInput={(e) =>
-                setK(Math.max(1, Math.min(MAX_MEMBERS, Number(e.currentTarget.value) || 1)))
-              }
-            />
+            <NumberField min={1} max={MAX_MEMBERS} value={k} onChange={(n) => edit({ k: n })} />
           </label>
         )}
         <label class="check">
@@ -105,7 +104,7 @@ export function CreateGroup(): JSX.Element {
             type="checkbox"
             checked={ticket}
             data-testid="ticket-mode"
-            onChange={(e) => setTicket(e.currentTarget.checked)}
+            onChange={(e) => edit({ ticket: e.currentTarget.checked })}
           />
           <span>
             <strong>{t("byTicket")}</strong>

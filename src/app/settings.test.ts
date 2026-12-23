@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { forgetOwnKeys, saveSettings, settings } from "./settings";
+import { badAddress, DEFAULT_SETTINGS, forgetOwnKeys, saveSettings, settings } from "./settings";
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -54,4 +54,19 @@ test("erasing removes agora's keys only, never another site's", () => {
   expect(storage.length).toBe(2);
   expect(storage.getItem("theme")).toBe("dark");
   expect(storage.getItem("goodscan:settings")).toBe("{}");
+});
+
+test("an address is checked before it is kept", () => {
+  const { relays, trackers, stun } = DEFAULT_SETTINGS;
+  expect(badAddress([...relays, ...trackers], ["wss:"])).toBeNull();
+  expect(badAddress(stun, ["stun:", "stuns:"])).toBeNull();
+  expect(badAddress(["turns:turn.example.org:443?transport=tcp"], ["turn:", "turns:"])).toBeNull();
+  for (const bad of [
+    "relay.example.org",
+    "relay.example.org:443",
+    "https://relay.example.org",
+    "wss://",
+  ])
+    expect(badAddress(["wss://ok.example.org", bad], ["wss:"])).toBe(bad);
+  expect(badAddress([], ["wss:"])).toBeNull();
 });

@@ -16,12 +16,13 @@ import {
   type VaultKey,
 } from "../crypto/vault";
 import { fromUtf8, utf8 } from "../lib/bytes";
-import { classifyCode, type Invitation, parseInvite } from "../model/codes";
+import { classifyCode, type Invitation, inviteFragment, parseInvite } from "../model/codes";
 import type { MemberCard } from "../model/events";
 import { foundGroup, type GroupRecord, GroupSession, joinRecord } from "../model/session";
 import { IdbStore, MemoryStore, type Store } from "../model/store";
 import type { Key } from "../ui/i18n";
 import { diag, startDiagnostics, storageError } from "./diag";
+import { Drafts } from "./drafts";
 import { ringChecker, workerKdf } from "./ring-worker";
 import { type GroupTab, hashToRoute, type Route, routeToHash } from "./router";
 import { forgetOwnKeys, iceServers, settings, signalConfig } from "./settings";
@@ -41,6 +42,11 @@ export const phase = signal<"loading" | "locked" | "ready" | "error" | "elsewher
 export const route = signal<Route>({ name: "home" });
 export const groups = signal<GroupRecord[]>([]);
 export const locked = signal(false);
+/** What is being typed; never written while the device lock is on. */
+export const drafts = new Drafts(
+  () => (typeof sessionStorage === "undefined" ? null : sessionStorage),
+  () => !locked.value,
+);
 /** Bumped when a session starts or stops (the screens read sessions through it). */
 export const sessionsVersion = signal(0);
 /** The last save failed (storage full or unavailable): shown, so nothing is lost silently. */
@@ -133,6 +139,11 @@ function openInvite(invite: Invitation, replace: boolean): void {
     if (replace) history.replaceState(null, "", "#/join");
     else history.pushState(null, "", "#/join");
   }
+}
+
+/** An invitation pasted on the join screen: kept like one read from the address bar. */
+export function holdInvite(invite: Invitation): void {
+  pendingInvite = invite;
 }
 
 /**
@@ -237,6 +248,10 @@ function claimTab(force = false): Promise<boolean> {
 
 /** From the "open in another tab" screen: make this tab the active one. */
 export function takeOver(): void {
+  // An invitation read from the address bar is only in memory: back there for the reload, which
+  // takes it out again at once.
+  if (route.value.name === "join" && pendingInvite)
+    history.replaceState(null, "", `#${inviteFragment(pendingInvite)}`);
   try {
     sessionStorage.setItem(TAKEOVER_FLAG, "1");
   } catch {
@@ -324,7 +339,7 @@ export async function boot(): Promise<void> {
   }
 }
 
-/** Unlocks with the passphrase; false if it is wrong. */
+/** Unlocks with the passphrase; false if it is wrong. Throws if the storage does not answer. */
 export async function unlock(pass: string): Promise<boolean> {
   const blob = await store.loadProfile();
   if (!blob) return false;
@@ -372,7 +387,10 @@ function open(profile: Profile): void {
 }
 
 function startSession(rec: GroupRecord): Promise<GroupSession> {
-  const s = new GroupSession(
+  // One session per group: two would each hold the record and overwrite each other's changes (an
+  // entry password just made, a ticket request).
+  sessions.get(rec.id)?.close();
+  const s: GroupSession = new GroupSession(
     rec,
     store,
     {
@@ -381,7 +399,12 @@ function startSession(rec: GroupRecord): Promise<GroupSession> {
       relayOnly: settings.value.relayOnly,
       ...(ringCheck ? { ringCheck } : {}),
     },
-    { onRecord: (r) => updateRecord(r) },
+    {
+      onRecord: (r) => {
+        const current = sessions.get(rec.id);
+        if (!current || current === s) updateRecord(r);
+      },
+    },
   );
   sessions.set(rec.id, s);
   sessionsVersion.value++;
@@ -399,6 +422,8 @@ let saving: Promise<void> = Promise.resolve();
 /** Saves the profile (sealed with the vault key when locked). One failure never blocks the next. */
 export function save(): Promise<void> {
   const next = saving.then(async () => {
+    // Another tab has the profile now: what this one holds may be older.
+    if (phase.value === "elsewhere") return;
     const plain = utf8(JSON.stringify({ v: 2, groups: groups.value } satisfies Profile));
     await store.saveProfile(vaultKey ? sealVault(vaultKey, plain) : plain);
     saveError.value = false;
@@ -412,14 +437,35 @@ export function save(): Promise<void> {
 
 /** Sets, changes or (null) removes the passphrase; resolves once the profile is rewritten. */
 export async function setPassphrase(pass: string | null): Promise<void> {
+  const before = vaultKey;
   vaultKey = pass ? await newVaultKey(pass) : null;
-  await save();
+  try {
+    await save();
+  } catch (err) {
+    // Not rewritten: go on with the lock as it was, or the next save would change it unannounced.
+    vaultKey = before;
+    throw err;
+  }
   locked.value = pass !== null;
+  drafts.write();
   setFlag(pass !== null);
 }
 
 // ---------------------------------------------------------------------------
 // Groups
+
+/** Keeps a new group. If it cannot be saved it is taken out again, to be tried once more. */
+async function addGroup(record: GroupRecord): Promise<void> {
+  groups.value = [...groups.value, record];
+  try {
+    await save();
+  } catch (err) {
+    groups.value = groups.value.filter((g) => g.id !== record.id);
+    throw err;
+  }
+  // The keys exist nowhere else: ask the browser not to clear them when it is short of space.
+  void navigator.storage?.persist?.().catch(() => {});
+}
 
 export async function createGroup(opts: {
   name: string;
@@ -432,23 +478,22 @@ export async function createGroup(opts: {
     ...opts,
     ...(opts.memberName ? { memberName: opts.memberName } : {}),
   });
-  groups.value = [...groups.value, record];
-  await save();
+  await addGroup(record);
   const s = await startSession(record);
   await s.publish(genesis);
   return record.id;
 }
 
 export async function joinGroup(invite: Invitation, memberName: string): Promise<string> {
-  pendingInvite = null;
   const existing = groups.value.find((g) => g.genesisId === invite.genesisId);
   if (existing) {
+    pendingInvite = null;
     sessions.get(existing.id)?.pinMove(invite.rules);
     return existing.id;
   }
   const record = joinRecord(invite, memberName || undefined);
-  groups.value = [...groups.value, record];
-  await save();
+  await addGroup(record);
+  pendingInvite = null;
   void startSession(record);
   return record.id;
 }
@@ -457,27 +502,50 @@ export async function leaveGroup(id: string): Promise<void> {
   sessions.get(id)?.close();
   sessions.delete(id);
   sessionsVersion.value++;
-  groups.value = groups.value.filter((g) => g.id !== id);
-  await store.forget(id);
-  await save();
+  const before = groups.value;
+  groups.value = before.filter((g) => g.id !== id);
+  try {
+    await save();
+  } catch (err) {
+    // Still on the device: still in the list.
+    groups.value = before;
+    const rec = before.find((g) => g.id === id);
+    if (rec) void startSession(rec);
+    throw err;
+  }
+  for (const form of ["poll", "poll-form", "action", "action-form"]) drafts.drop(`${form}:${id}`);
+  // Its sealed events cannot be read anymore: failing to remove them must not bring the group back.
+  await store.forget(id).catch(storageError);
 }
 
+let restarting: Promise<void> | null = null;
+
 /** Restarts every session (network settings changed, or the page came back from sleep). */
-export async function restartSessions(): Promise<void> {
-  for (const s of sessions.values()) s.close();
-  sessions.clear();
-  // What the old sessions queued is written before the new ones read it back.
-  await idb?.flush();
-  for (const rec of groups.value) void startSession(rec);
+export function restartSessions(): Promise<void> {
+  // A phone that wakes up says so several times at once (visible again, back online).
+  restarting ??= (async () => {
+    try {
+      for (const s of sessions.values()) s.close();
+      sessions.clear();
+      // What the old sessions queued is written before the new ones read it back.
+      await idb?.flush();
+      if (phase.value !== "ready") return;
+      for (const rec of groups.value) void startSession(rec);
+    } finally {
+      restarting = null;
+    }
+  })();
+  return restarting;
 }
 
 export async function wipeAll(): Promise<void> {
   for (const s of sessions.values()) s.close();
   sessions.clear();
-  await Promise.race([store.wipe(), new Promise((r) => setTimeout(r, 3000))]);
+  await Promise.race([store.wipe().catch(storageError), new Promise((r) => setTimeout(r, 3000))]);
   // Only agora's own keys: every site of maxgfr.github.io shares this storage.
   try {
     forgetOwnKeys(localStorage);
+    forgetOwnKeys(sessionStorage);
   } catch {
     // nothing kept
   }

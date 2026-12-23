@@ -1,15 +1,16 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import { go, joinGroup } from "../../app/state";
+import { go, holdInvite, joinGroup } from "../../app/state";
 import { type Invitation, parseInvite } from "../../model/codes";
 import { CodeInput } from "../components/Codes";
 import { Link } from "../components/Link";
 import { useAction } from "../components/useAction";
+import { useDraft } from "../components/useDraft";
 import { t } from "../i18n";
 
 export function Join(props: { invite?: Invitation }): JSX.Element {
   const [invite, setInvite] = useState<Invitation | null>(props.invite ?? null);
-  const [name, setName] = useState("");
+  const name = useDraft("join", "");
   const { busy, error, run } = useAction();
 
   return (
@@ -27,6 +28,7 @@ export function Join(props: { invite?: Invitation }): JSX.Element {
             const inv = parseInvite(text);
             if (!inv) return t("invalidInvite");
             setInvite(inv);
+            holdInvite(inv);
             return null;
           }}
         />
@@ -36,7 +38,8 @@ export function Join(props: { invite?: Invitation }): JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              const id = await joinGroup(invite, name.trim());
+              const id = await joinGroup(invite, name.value.trim());
+              name.drop();
               // Back from the group returns home, not to a form whose invitation is used up.
               go({ name: "group", id }, { replace: true });
             });
@@ -46,9 +49,9 @@ export function Join(props: { invite?: Invitation }): JSX.Element {
             <span>{t("yourName")}</span>
             <input
               maxLength={64}
-              value={name}
+              value={name.value}
               data-testid="join-name"
-              onInput={(e) => setName(e.currentTarget.value)}
+              onInput={(e) => name.set(e.currentTarget.value)}
             />
             <small class="hint">{t("yourNameHint")}</small>
           </label>

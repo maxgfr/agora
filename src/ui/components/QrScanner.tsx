@@ -13,7 +13,8 @@ interface Detector {
 type DetectorCtor = new (opts: { formats: string[] }) => Detector;
 
 export function QrScanner(props: {
-  onResult: (text: string) => void;
+  /** Returns whether the code was taken; if not, the camera goes on looking for another. */
+  onResult: (text: string) => boolean;
   onCancel: () => void;
   /** Hidden where the surrounding sheet has its own close button. */
   showCancel?: boolean;
@@ -48,6 +49,7 @@ export function QrScanner(props: {
       const Native = (globalThis as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
       const detector = Native ? new Native({ formats: ["qr_code"] }) : null;
       const jsQR = detector ? null : (await import("jsqr")).default;
+      let refused: string | null = null;
       const scan = async () => {
         const v = video.current;
         if (stopped || !v) return;
@@ -79,9 +81,9 @@ export function QrScanner(props: {
               })?.data ?? null;
           }
         }
-        if (text && !stopped) {
-          props.onResult(text);
-          return;
+        if (text && text !== refused && !stopped) {
+          if (props.onResult(text)) return;
+          refused = text;
         }
         // Idle at least twice as long as a scan took: a slow phone stays responsive.
         timer = setTimeout(scan, Math.max(150, 2 * (performance.now() - started)));
