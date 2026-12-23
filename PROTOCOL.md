@@ -268,6 +268,30 @@ invitation. In a moved group an invitation ends with the move:
 `#g=<b64url(S)>.<b64url(genesisId)>.<b64url(rules event id)>`; with `.0` it says the founder's move was
 refused.
 
+## Sizes
+
+Measured with the relay event around the sealed one (JSON, base64url; padding makes it jump by powers of
+two). The default relays run strfry, which refuses events over 64 KiB unless set otherwise, and announce
+messages of 128 KiB (`nos.lol`, `nostr.mom`) or 1 MB (`relay.damus.io`, `relay.primal.net`) at most.
+
+| Event                                              | 8 members | 64 members | 150 members | 256 members (most) |
+| -------------------------------------------------- | --------- | ---------- | ----------- | ------------------ |
+| vote                                               | 1.8 KiB   | 5.8 KiB    | 11 KiB      | 22 KiB             |
+| motion to exclude                                  | 3.2 KiB   | 11 KiB     | 22 KiB      | 43 KiB             |
+| motion whose author knew of 256 motions            | 22 KiB    | 22 KiB     | 43 KiB      | 43 KiB             |
+| poll with the longest question and options         | 22 KiB    | 43 KiB     | 43 KiB      | **86 KiB**         |
+| move (`rules`), with as many people excluded as in | 3.2 KiB   | 11 KiB     | 43 KiB      | 43 KiB             |
+
+An admission takes 5.8 KiB with two vouches, 43 KiB if both name 256 motions, and **86 KiB** with three
+such vouches; an `agree` 0.8 KiB; a `key` event at most 43 KiB. The two in bold are the only ones a relay
+with strfry's defaults may refuse: a poll with very long texts in a group of over about 200, and an
+admission in a group that wants three vouches or more and has voted on hundreds of exclusions. The app
+says when no relay took a poll; peers still pass on an admission.
+
+A `key` event takes fewer than 12 boxes when many people are excluded, so that it stays within 32 KiB
+before encoding. Relays also answer a subscription with 500 stored events at most: a device that opens a
+longer history gets the rest from its peers only.
+
 ## Device lock
 
 The profile on the device can be locked with a passphrase:
