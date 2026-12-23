@@ -226,6 +226,10 @@ member vouched for (`auto`): the first vouch lets the person in, the second witn
 members let in by someone who was alone, and two devices do so for whoever used an entry password. A newcomer's device ignores a vouch naming a motion it has
 never seen.
 
+Under the first rules the current key is the one dated last after the last exclusion, which any version
+agrees on. If it was boxed to someone excluded all the same (by a device that had not heard of it yet, or
+an app that cannot see it), an updated device makes another, at most twice after an exclusion.
+
 It never writes with a key that is not safe: if it knows of an exclusion and there is no safe key, it
 makes one first; if there is one it was not given, it waits for a member to give it. It never boxes a key to someone in that key's `out`, even if it does not know why.
 

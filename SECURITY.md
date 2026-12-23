@@ -33,7 +33,10 @@
 - **Dormant members count.** A motion needs more than half of the members, those who left without
   a word included. A group most of whom are gone can no longer exclude anyone.
 - **Groups made with the first rules** keep them until they move (Members tab). Until then, one member
-  alone can expel anyone and an expelled member can come back. The founder proposes the move, and it takes
+  alone can expel anyone and an expelled member can come back; and an app that is not updated, on the device
+  of someone who came in between two exclusions, does not see the second and may hand the new key to who it
+  was about. Updated devices notice and change the key again, twice at most: such an app would give out
+  each of them. The founder proposes the move, and it takes
   effect once the device of every member agreed, which an updated app does by itself. This is on purpose:
   an app that is not updated would keep counting someone expelled as a member and hand them the new key.
   So **one member who never updates keeps the whole group on the first rules**; the others see who is

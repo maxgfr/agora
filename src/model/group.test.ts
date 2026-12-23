@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { newIssuer, signBlinded, unblind } from "../crypto/blind";
 import { schnorrSign } from "../crypto/ristretto";
 import { boxKeyPair, groupKeys, keyId, pad } from "../crypto/seal";
-import { randomBytes, toB64u, utf8 } from "../lib/bytes";
+import { type Bytes, randomBytes, toB64u, utf8 } from "../lib/bytes";
 import {
   createAction,
   createAdmit,
@@ -357,6 +357,34 @@ describe("exclusion and keys", () => {
     v = await c.view(a, 10 * HOUR);
     expect(v.polls.filter((p) => !p.poll.exclude)).toHaveLength(0);
     expect(v.writeKey).toEqual(key);
+  });
+
+  test("a key given to someone excluded is replaced, though not forever", async () => {
+    const c = await club(4);
+    const [a, b, d, x] = c.people as [Me, Me, Me, Me];
+    const opts = { q: "?", options: ["yes", "no"], multi: false, closes: 5 * HOUR };
+    const motion = createPoll(c.g, a, c.ring, { ...opts, exclude: x.card.key }, 2 * HOUR);
+    const mid = c.add(motion);
+    for (const p of [a, b, d]) c.add(createVote(c.g, p, motion, mid, [0], 0, 3 * HOUR));
+    // d's device had not heard of the exclusion, and made a key for x too.
+    const give = (key: Bytes, to: Me[], at: number) => {
+      for (const ev of createKeyEvents(c.g, d, key, to.map(recipient), at)) c.add(ev);
+      return key;
+    };
+    give(randomBytes(32), [a, b, d, x], 6 * HOUR);
+    for (const p of [a, b, d])
+      expect(await c.view(p, 7 * HOUR)).toMatchObject({ needsRekey: true, writable: false });
+    const good = give(randomBytes(32), [a, b, d], 7 * HOUR);
+    for (const p of [a, b, d]) {
+      const v = await c.view(p, 8 * HOUR);
+      expect(v).toMatchObject({ needsRekey: false, writable: true });
+      expect(v.writeKey).toEqual(good);
+    }
+    // An app that takes x for a member would give it away each time: twice, then no more.
+    give(good, [x], 9 * HOUR);
+    expect((await c.view(a, 10 * HOUR)).needsRekey).toBe(true);
+    give(randomBytes(32), [a, b, d, x], 10 * HOUR);
+    expect(await c.view(a, 11 * HOUR)).toMatchObject({ needsRekey: false, writable: true });
   });
 
   test("a motion without a majority of the ring fails", async () => {

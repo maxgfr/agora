@@ -136,6 +136,8 @@ export interface PassBatchView {
 
 /** Members' devices that witness who used an entry password. */
 const PASS_WITNESSES = 2;
+/** First rules: keys given to someone excluded that the group replaces, after one exclusion. */
+const MAX_SPOILED = 2;
 
 const imageOf = (sig: string) => toHex(fromB64u(sig).subarray(0, 32));
 
@@ -553,11 +555,20 @@ export function fold(
   }
   // The group's current key: the newest key event made after the last exclusion.
   const after = keyEvents.filter((k) => k.ev.ts > lastExclusion);
+  // A device that had not heard of an exclusion yet, or an app that cannot see it, may have boxed one
+  // of those to who it was about: the group makes another, which every version takes for the current
+  // one. Not forever: such an app would hand out each of them.
+  const outside = new Set(view.excluded.map((m) => m.box));
+  const spoiled = new Set(
+    after.filter((k) => k.ev.boxes.some((b) => outside.has(b.to))).map((k) => k.ev.kid),
+  );
+  const bad = (kid: string) => spoiled.has(kid) && spoiled.size <= MAX_SPOILED;
+  const mine = keyId(view.writeKey);
   view.mayRekey = !!view.me;
-  view.writable = lastExclusion < 0 || after.some((k) => view.keys.has(k.ev.kid));
+  view.writable = lastExclusion < 0 || (after.some((k) => k.ev.kid === mine) && !bad(mine));
   const latest = after[after.length - 1];
-  if (lastExclusion >= 0 && !latest) view.needsRekey = true;
-  if (latest) {
+  view.needsRekey = lastExclusion >= 0 && (!latest || bad(latest.ev.kid));
+  if (latest && !view.needsRekey) {
     const kid = latest.ev.kid;
     const key = view.keys.get(kid);
     if (key) view.currentKey = key;
