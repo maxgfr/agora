@@ -2,7 +2,7 @@
 import { mock, setSystemTime } from "bun:test";
 import * as pqbox from "pqbox";
 import { schnorrSign } from "../src/crypto/ristretto";
-import { open as openSealed, seal } from "../src/crypto/seal";
+import { digest, open as openSealed, seal } from "../src/crypto/seal";
 import { fromB64u, toB64u, utf8 } from "../src/lib/bytes";
 import type { Invitation } from "../src/model/codes";
 import { type AgoraEvent, DOMAIN, type MemberCard, signedMessage } from "../src/model/events";
@@ -32,6 +32,28 @@ export interface Device {
   app: App;
   s: GroupSession;
   store: MemoryStore;
+}
+
+/**
+ * Every key, nonce and id is drawn from `seed` until the returned function is called: which of two
+ * events comes first often depends on their ids, so a history is only the same with the same ones.
+ */
+export function drawFrom(seed: string): () => void {
+  const real = crypto.getRandomValues;
+  let block = new Uint8Array(0);
+  let n = 0;
+  crypto.getRandomValues = ((out: Uint8Array) => {
+    const bytes = new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+    for (let i = 0; i < bytes.length; i++) {
+      if (block.length === 0) block = digest(utf8(`${seed}:${n++}`));
+      bytes[i] = block[0] as number;
+      block = block.subarray(1);
+    }
+    return out;
+  }) as typeof crypto.getRandomValues;
+  return () => {
+    crypto.getRandomValues = real;
+  };
 }
 
 /** A clock the tests move: `Date.now()` follows it. */

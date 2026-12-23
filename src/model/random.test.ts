@@ -5,10 +5,12 @@
  * exclusion most devices saw be undone by who comes in later; and nothing written by a device that
  * knew of an exclusion may open for the person excluded.
  *
- * AGORA_RANDOM_SEED runs one history again; AGORA_RANDOM_RUNS more of them.
+ * A history is the same every time: its seed decides what happens, and with AGORA_RANDOM_KEYS (0
+ * unless given) every key and id. AGORA_RANDOM_SEED runs one again, and a failure says with what;
+ * AGORA_RANDOM_RUNS runs more of them.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { type App, type Device, Group, give, idle, opens } from "../../test/devices";
+import { type App, type Device, drawFrom, Group, give, idle, opens } from "../../test/devices";
 import { keyId, open } from "../crypto/seal";
 import { fromB64u } from "../lib/bytes";
 import type { AgoraEvent } from "./events";
@@ -16,9 +18,11 @@ import type { PollView } from "./group";
 
 const RUNS = Number(process.env.AGORA_RANDOM_RUNS ?? 3);
 const SEED = process.env.AGORA_RANDOM_SEED;
+const KEYS = process.env.AGORA_RANDOM_KEYS ?? "0";
 /**
- * Someone excluded whom nobody named any more; an exclusion nobody told the next key's author of; an
- * action sealed with a key of before a move (with its neighbour).
+ * Someone let in by a member excluded since, lost once that member's voucher was excluded too; an
+ * exclusion nobody told the next key's author of; an action sealed with a key of before a move (with
+ * its neighbour).
  */
 const ONCE_FAILED = [4, 24, 25, 26];
 
@@ -97,9 +101,14 @@ function settled(d: Device): string[] {
 }
 
 let group: Group | undefined;
-afterEach(() => group?.close());
+let ownDraw = () => {};
+afterEach(() => {
+  group?.close();
+  ownDraw();
+});
 
-async function history(seed: number, kind: Kind): Promise<void> {
+async function history(what: string, seed: number, kind: Kind): Promise<void> {
+  ownDraw = drawFrom(`${what}/${seed}/${KEYS}`);
   const { next, pick, shuffle } = dice(seed);
   const g = await Group.found("m0", {
     app: pick(kind.apps),
@@ -363,5 +372,12 @@ const KINDS: Record<string, Kind> = {
 describe("random histories", () => {
   for (const [what, kind] of Object.entries(KINDS))
     for (const seed of SEED ? [Number(SEED)] : [...Array(RUNS).keys(), ...ONCE_FAILED])
-      test(`${what}, seed ${seed}`, () => history(seed, kind), 180_000);
+      test(`${what}, seed ${seed}`, async () => {
+        await history(what, seed, kind).catch((err) => {
+          console.error(
+            `again: AGORA_RANDOM_SEED=${seed} AGORA_RANDOM_KEYS=${KEYS} bun test src/model/random.test.ts -t "${what}, seed"`,
+          );
+          throw err;
+        });
+      }, 180_000);
 });
