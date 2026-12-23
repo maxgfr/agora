@@ -168,6 +168,8 @@ export function fold(
   images: Map<string, string> = new Map(),
   /** For a group made under the first rules: the `rules` event this device follows (./move.ts). */
   follow?: string,
+  /** Boxes to us already opened, kept across folds: opening one takes most of a fold's time. */
+  boxes: Map<string, Bytes | null> = new Map(),
 ): GroupView {
   const myImage = (kind: string, id: string, tag: Uint8Array): string => {
     const k = `${kind}:${id}`;
@@ -177,6 +179,15 @@ export function fold(
       images.set(k, img);
     }
     return img ?? "";
+  };
+  /** Opens box `i` of an event (its id says what is in it, and for what). */
+  const openOnce = (id: string, secret: Bytes, box: string, context: Uint8Array) => {
+    let opened = boxes.get(id);
+    if (opened === undefined) {
+      opened = boxOpen(secret, fromB64u(box), context);
+      boxes.set(id, opened);
+    }
+    return opened;
   };
   const linkKid = keyId(g.linkKey);
   const view: GroupView = {
@@ -523,12 +534,12 @@ export function fold(
   if (me) {
     const myBox = me.card.box;
     let newest = -1;
-    for (const { ev } of keyEvents) {
+    for (const { id, ev } of keyEvents) {
       const box = ev.boxes.find((b) => b.to === myBox);
       if (!box) continue;
       let key = view.keys.get(ev.kid);
       if (!key) {
-        const opened = boxOpen(me.box.secret, fromB64u(box.box), boxContext(g.groupId, ev.kid));
+        const opened = openOnce(id, me.box.secret, box.box, boxContext(g.groupId, ev.kid));
         if (!opened || keyId(opened) !== ev.kid) continue;
         key = opened;
         view.keys.set(ev.kid, key);
@@ -538,11 +549,11 @@ export function fold(
         view.writeKey = key;
       }
     }
-    for (const { ev } of keyEvents)
-      for (const p of ev.past ?? []) {
+    for (const { id, ev } of keyEvents)
+      for (const [i, p] of (ev.past ?? []).entries()) {
         if (p.to !== myBox || p.kids.every((kid) => view.keys.has(kid))) continue;
         const context = pastContext(g.groupId, p.kids);
-        const opened = boxOpen(me.box.secret, fromB64u(p.box), context);
+        const opened = openOnce(`${id}:${i}`, me.box.secret, p.box, context);
         if (opened?.length !== p.kids.length * 32) continue;
         p.kids.forEach((kid, i) => {
           const key = opened.slice(i * 32, i * 32 + 32);

@@ -15,7 +15,7 @@ import {
   open as openSealed,
   seal,
 } from "../crypto/seal";
-import { fromB64u, fromUtf8, randomBytes, toB64u, toHex, utf8 } from "../lib/bytes";
+import { type Bytes, fromB64u, fromUtf8, randomBytes, toB64u, toHex, utf8 } from "../lib/bytes";
 import type { SignalConfig, TransportFactory } from "../signal/mux";
 import { LOG_KIND, NostrTransport } from "../signal/nostr";
 import type { TransportStatus, WebSocketCtor } from "../signal/types";
@@ -177,6 +177,7 @@ export class GroupSession {
   private newKeys = false;
   private readonly verifier: Verifier;
   private readonly images = new Map<string, string>();
+  private readonly boxes = new Map<string, Bytes | null>();
   /** Requests addressed to us, opened once: the card inside, or null if it does not check. */
   private readonly opened = new Map<string, MemberCard | null>();
   private nostr: NostrTransport | null = null;
@@ -405,6 +406,7 @@ export class GroupSession {
       Date.now(),
       this.images,
       follow,
+      this.boxes,
     );
     // Whoever asked for this view, and even if another key stopped counting at the same time.
     const had = this.view.value?.keys;
