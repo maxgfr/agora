@@ -111,6 +111,10 @@ export function App(): JSX.Element {
       </main>
       {p === "ready" && <ScanSheet />}
       <footer class="footer">
+        <a href={lang.value === "fr" ? "./about/fr/" : "./about/"} target="_blank" rel="noopener">
+          {t("about")}
+        </a>
+        <span aria-hidden="true">·</span>
         <a href="https://github.com/maxgfr/agora" rel="noreferrer" target="_blank">
           {t("source")}
         </a>

@@ -20,7 +20,7 @@ import { classifyCode, type Invitation, inviteFragment, parseInvite } from "../m
 import type { MemberCard } from "../model/events";
 import { foundGroup, type GroupRecord, GroupSession, joinRecord } from "../model/session";
 import { IdbStore, MemoryStore, type Store } from "../model/store";
-import type { Key } from "../ui/i18n";
+import { type Key, t } from "../ui/i18n";
 import { diag, startDiagnostics, storageError } from "./diag";
 import { Drafts } from "./drafts";
 import { ringChecker, workerKdf } from "./ring-worker";
@@ -83,6 +83,7 @@ function titleOf(r: Route): string {
     const name = groups.value.find((g) => g.id === r.id)?.name;
     if (name) return `${name} · agora`;
   }
+  if (r.name === "home") return t("homeTitle");
   return "agora";
 }
 

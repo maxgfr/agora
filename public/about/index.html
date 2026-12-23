@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>How agora runs an anonymous vote in a group</title>
+<meta name="description" content="What agora does, how a group lets people in, how a vote stays secret while counting only once, what relays can see, and the limits to know before using it.">
+<link rel="canonical" href="https://agora.maxgfr.fr/about/">
+<link rel="alternate" hreflang="en" href="https://agora.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://agora.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://agora.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="agora">
+<meta property="og:title" content="How agora runs an anonymous vote in a group">
+<meta property="og:description" content="What agora does, how a group lets people in, how a vote stays secret while counting only once, what relays can see, and the limits to know before using it.">
+<meta property="og:url" content="https://agora.maxgfr.fr/about/">
+<meta property="og:image" content="https://agora.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"agora","url":"https://agora.maxgfr.fr/","description":"What agora does, how a group lets people in, how a vote stays secret while counting only once, what relays can see, and the limits to know before using it.","image":"https://agora.maxgfr.fr/og.png","applicationCategory":"CommunicationApplication","operatingSystem":"Any","inLanguage":["en","fr"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/agora","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../icons/icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#1f6b52;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#1f6b52 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../icons/icon.svg" alt="" width="40" height="40"><a class="name" href="../">agora</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
+<main>
+<h1>An anonymous vote where each person counts once</h1>
+<p>Most online polls make you choose. Either anyone can vote ten times, or the organizer can see who answered what. agora is a web app for groups that want both guarantees: one vote per member, and a secret ballot.</p>
+<p>It suits a residents’ association, a club, a collective, a team or a group of friends that has to decide something without putting anyone on the spot.</p>
+<p><a class="open" href="../">Open agora</a></p>
+<h2>How a vote goes</h2>
+<p>Someone creates a group and sends its invitation link. Opening the link lets a person read the group and ask to join, but only admitted members can vote.</p>
+<p>Any member can then ask a question, with one or several possible answers and a closing time, from one hour to thirty days. Results appear as votes arrive, and you can change your vote until the poll closes. The list of possible voters is fixed when the poll is created, so nobody can bring in friends halfway through.</p>
+<h2>Letting real people in</h2>
+<p>The group chooses how people enter when it is created. With vouching, members who know the newcomer confirm them, face to face by scanning a code, or from a distance by comparing five emojis out loud. With entry passwords, an organizer checks the person in their own way and hands them a password that works once.</p>
+<p>The organizer knows who received a password. They cannot tell which password brought in which member, so votes stay anonymous for them too.</p>
+<h2>Acting together</h2>
+<p>agora also handles commitments of the kind “I’m in if at least twenty of us are”. Everyone sees how many members have committed and when the threshold is reached. Nobody sees who they are. A group can also vote to exclude a member, which takes more than half of the members.</p>
+<h2>What happens to your data</h2>
+<p>Your groups and keys are stored in your browser. Messages between members are encrypted on your device and travel through public Nostr relays and direct connections between browsers. A relay sees an opaque label, encrypted content, the time and your IP address. There is no account and no agora server.</p>
+<p>You can lock the app with a passphrase. If you erase the site’s data or forget that passphrase, your keys are gone and the group has to admit you again.</p>
+<h2>Limits worth knowing</h2>
+<ul>
+<li>A group holds at most 256 members.</li>
+<li>A dishonest organizer, or members acting together, can admit people who do not exist. The member list shows how each person came in, so compare it with reality.</li>
+<li>Somebody standing next to you can still watch you vote, and a member can prove their vote by giving away their key.</li>
+<li>In a very small group, or when few people are online, the time a vote arrives can hint at its author.</li>
+<li>It has not been designed for public elections.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Is it really anonymous if votes are signed?</h3>
+<p>Each vote carries a ring signature. It proves that the vote comes from one of the members of the poll, without saying which one. If the same member votes again, the new vote replaces the old one.</p>
+<h3>Do I have to install something?</h3>
+<p>No. It runs in a recent browser, on a phone or a computer. You can add it to your home screen, and it then opens without a connection. The camera is only used to scan codes, and you can paste a code instead.</p>
+<h3>Can members use a pseudonym?</h3>
+<p>Yes. Members see who belongs to the group under the name each person chose, never who voted what.</p>
+<h3>Is it free?</h3>
+<p>Yes, and the source code is public under the MIT licence, together with the protocol and a security document that lists what agora does not protect.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/agora">Source code on GitHub</a>. Made by <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Other apps: <a href="https://hush.maxgfr.fr/">hush</a>, <a href="https://slotmatch.maxgfr.fr/">slotmatch</a>, <a href="https://sealbin.maxgfr.fr/">sealbin</a>.</p>
+</footer>
+</body>
+</html>

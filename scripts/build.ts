@@ -37,7 +37,6 @@ const HEAD_INJECT = [
   `<meta name="color-scheme" content="light dark" />`,
   `<meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)" />`,
   `<meta name="theme-color" content="#141613" media="(prefers-color-scheme: dark)" />`,
-  `<meta name="description" content="End-to-end encrypted polls and collective actions (pqbox: ML-KEM-1024 + P-384 hybrid post-quantum key exchange, XChaCha20-Poly1305): one real person, one vote, and nobody knows who voted what. No account, no server." />`,
   `<meta name="apple-mobile-web-app-capable" content="yes" />`,
   `<meta name="mobile-web-app-capable" content="yes" />`,
   `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />`,
@@ -97,8 +96,18 @@ function assertOk(result: Awaited<ReturnType<typeof Bun.build>>, what: string): 
   }
 }
 
+/** The page's own address, the only external URL allowed in it. */
+const CANONICAL = `<link rel="canonical" href="https://agora.maxgfr.fr/" />`;
+
+/** Pages and files for visitors and search engines: the service worker neither keeps nor answers them. */
+const APART = /^(?:move\.html|robots\.txt|sitemap\.xml|og\.png|about\/.+)$/;
+
 /** Throws if the HTML has an inline script, inline handler or external URL. */
-export function auditHtml(html: string): void {
+export function auditHtml(source: string): void {
+  // Structured data is never executed, and the canonical address is never fetched.
+  const html = source
+    .replace(/<script type="application\/ld\+json">[^<]*<\/script>/, "")
+    .replace(CANONICAL, "");
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
     const attrs = m[1] ?? "";
     const body = (m[2] ?? "").trim();
@@ -109,7 +118,8 @@ export function auditHtml(html: string): void {
   for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
     const url = m[1] ?? "";
     if (/^(?:[a-z]+:)?\/\//i.test(url)) fail(`external URL in index.html: ${url}`);
-    if (url.startsWith("/")) fail(`absolute path in index.html (breaks a base other than /): ${url}`);
+    if (url.startsWith("/"))
+      fail(`absolute path in index.html (breaks a base other than /): ${url}`);
   }
 }
 
@@ -158,8 +168,8 @@ export async function build(opts: BuildOptions = {}): Promise<BuildResult> {
   await writeFile(htmlPath, html);
 
   // 5. Service worker, versioned by the content hash of everything it caches.
-  // move.html stands apart: the worker neither keeps nor answers it.
-  const files = (await listFiles(outdir)).filter((f) => f !== "sw.js" && f !== "move.html");
+  const all = (await listFiles(outdir)).filter((f) => f !== "sw.js");
+  const files = all.filter((f) => !APART.test(f));
   const hash = createHash("sha256");
   for (const f of files) {
     hash.update(f);
@@ -193,7 +203,7 @@ export async function build(opts: BuildOptions = {}): Promise<BuildResult> {
   return {
     outdir,
     version,
-    files: [...files, "move.html", "sw.js"],
+    files: [...all, "sw.js"],
   };
 }
 

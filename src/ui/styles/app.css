@@ -165,6 +165,7 @@ code {
 }
 .footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0px));

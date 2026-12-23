@@ -3,11 +3,55 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>agora</title>
+    <title>agora: anonymous voting for a group, one person one vote</title>
+    <meta name="description" content="Hold anonymous polls in a group where each real person votes once and nobody sees who voted what. End-to-end encrypted, free, no account to create." />
+    <link rel="canonical" href="https://agora.maxgfr.fr/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="agora" />
+    <meta property="og:title" content="agora: anonymous voting for a group, one person one vote" />
+    <meta property="og:description" content="Hold anonymous polls in a group where each real person votes once and nobody sees who voted what. End-to-end encrypted, free, no account to create." />
+    <meta property="og:url" content="https://agora.maxgfr.fr/" />
+    <meta property="og:image" content="https://agora.maxgfr.fr/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "agora",
+        "url": "https://agora.maxgfr.fr/",
+        "description": "Hold anonymous polls in a group where each real person votes once and nobody sees who voted what. End-to-end encrypted, free, no account to create.",
+        "image": "https://agora.maxgfr.fr/og.png",
+        "applicationCategory": "CommunicationApplication",
+        "operatingSystem": "Any",
+        "inLanguage": ["en", "fr"],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "sameAs": "https://github.com/maxgfr/agora",
+        "author": {
+          "@type": "Person",
+          "name": "Maxime Golfier",
+          "url": "https://maxgfr.fr/"
+        }
+      }
+    </script>
     <link rel="stylesheet" href="./src/ui/styles/app.css" />
     <script type="module" src="./src/main.tsx"></script>
   </head>
   <body>
     <div id="app"></div>
+    <noscript>
+      <h1>agora: anonymous voting for a group</h1>
+      <p>
+        Polls where each real person votes once and nobody sees who voted what. agora runs in your
+        browser and needs JavaScript. <a href="./about/">Read how it works</a>.
+      </p>
+    </noscript>
   </body>
 </html>

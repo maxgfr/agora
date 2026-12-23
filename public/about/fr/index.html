@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Vote anonyme en ligne pour un groupe, avec agora</title>
+<meta name="description" content="Comment agora garde un vote secret tout en comptant chaque personne une seule fois, comment on entre dans un groupe, ce que voient les relais, et ses limites.">
+<link rel="canonical" href="https://agora.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="en" href="https://agora.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://agora.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://agora.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="agora">
+<meta property="og:title" content="Vote anonyme en ligne pour un groupe, avec agora">
+<meta property="og:description" content="Comment agora garde un vote secret tout en comptant chaque personne une seule fois, comment on entre dans un groupe, ce que voient les relais, et ses limites.">
+<meta property="og:url" content="https://agora.maxgfr.fr/about/fr/">
+<meta property="og:image" content="https://agora.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"agora","url":"https://agora.maxgfr.fr/","description":"Comment agora garde un vote secret tout en comptant chaque personne une seule fois, comment on entre dans un groupe, ce que voient les relais, et ses limites.","image":"https://agora.maxgfr.fr/og.png","applicationCategory":"CommunicationApplication","operatingSystem":"Any","inLanguage":["en","fr"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/agora","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../../icons/icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#1f6b52;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#1f6b52 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../../icons/icon.svg" alt="" width="40" height="40"><a class="name" href="../../">agora</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>Voter à bulletin secret, une seule fois chacun</h1>
+<p>Un sondage en ligne oblige souvent à choisir : soit n’importe qui peut voter dix fois, soit l’organisateur voit les réponses de chacun. agora est une application web pour les groupes qui veulent les deux garanties, une voix par membre et le secret du vote.</p>
+<p>Elle convient à une copropriété, une association, un collectif, une équipe ou un groupe d’amis qui doit trancher une question sans mettre personne mal à l’aise.</p>
+<p><a class="open" href="../../">Ouvrir agora</a></p>
+<h2>Comment se passe un vote</h2>
+<p>Une personne crée le groupe et envoie le lien d’invitation. Avec ce lien, on peut lire le groupe et demander à entrer, mais il faut être admis pour voter.</p>
+<p>Chaque membre peut ensuite poser une question, à réponse unique ou multiple, avec une clôture qui va d’une heure à trente jours. Les résultats s’affichent à mesure que les voix arrivent, et on peut changer d’avis jusqu’à la clôture. La liste des électeurs est fixée à la création du sondage : impossible de faire venir des amis en cours de route.</p>
+<h2>Faire entrer de vraies personnes</h2>
+<p>Le groupe choisit son mode d’entrée à sa création. Avec le parrainage, des membres qui connaissent le nouveau venu se portent garants de lui, en scannant son code quand ils se voient, ou en comparant cinq emojis de vive voix à distance. Avec les mots de passe d’entrée, un organisateur vérifie la personne à sa façon et lui remet un mot de passe à usage unique.</p>
+<p>L’organisateur sait à qui il en a donné un. Il ne peut pas savoir lequel a fait entrer quel membre, et les votes restent donc anonymes pour lui aussi.</p>
+<h2>Agir ensemble</h2>
+<p>agora gère aussi les engagements du type « j’y vais si nous sommes au moins vingt ». Tout le monde voit combien de membres se sont engagés et quand le seuil est atteint, personne ne voit qui. Le groupe peut aussi voter l’exclusion d’un membre, à condition que plus de la moitié des membres disent oui.</p>
+<h2>Où vont vos données</h2>
+<p>Vos groupes et vos clés sont enregistrés dans votre navigateur. Ce que les membres s’envoient est chiffré sur l’appareil, puis passe par des relais Nostr publics et par des connexions directes entre navigateurs. Un relais voit une étiquette opaque, du contenu chiffré, l’heure et votre adresse IP. Il n’y a ni compte ni serveur agora.</p>
+<p>Vous pouvez verrouiller l’application avec une phrase de passe. Si vous effacez les données du site ou oubliez cette phrase, vos clés sont perdues et le groupe devra vous admettre à nouveau.</p>
+<h2>Les limites à connaître</h2>
+<ul>
+<li>Un groupe compte 256 membres au maximum.</li>
+<li>Un organisateur malhonnête, ou des membres qui s’entendent, peuvent admettre des personnes qui n’existent pas. La liste des membres indique comment chacun est entré : comparez-la avec la réalité.</li>
+<li>Quelqu’un à côté de vous peut toujours vous regarder voter, et un membre peut prouver son vote en donnant sa clé.</li>
+<li>Dans un très petit groupe, ou quand peu de monde est connecté, l’heure d’arrivée d’une voix peut trahir son auteur.</li>
+<li>L’application n’est pas conçue pour des élections publiques.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Un vote signé peut-il vraiment être anonyme ?</h3>
+<p>Chaque voix porte une signature d’anneau. Elle prouve que la voix vient de l’un des membres du sondage sans dire lequel. Si le même membre vote à nouveau, sa nouvelle voix remplace l’ancienne.</p>
+<h3>Faut-il installer quelque chose ?</h3>
+<p>Non, un navigateur récent suffit, sur téléphone ou sur ordinateur. Vous pouvez ajouter agora à l’écran d’accueil : l’application s’ouvre alors sans connexion. La caméra ne sert qu’à scanner les codes, que l’on peut aussi coller.</p>
+<h3>Peut-on utiliser un pseudonyme ?</h3>
+<p>Oui. Les membres voient qui fait partie du groupe, sous le nom que chacun a choisi, jamais qui a voté quoi.</p>
+<h3>Est-ce gratuit ?</h3>
+<p>Oui. Le code source est public, sous licence MIT, avec le protocole et un document de sécurité qui dit aussi ce qu’agora ne protège pas.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/agora">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://hush.maxgfr.fr/">hush</a>, <a href="https://slotmatch.maxgfr.fr/">slotmatch</a>, <a href="https://sealbin.maxgfr.fr/">sealbin</a>.</p>
+</footer>
+</body>
+</html>

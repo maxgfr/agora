@@ -60,8 +60,9 @@ const typeOf = (url: string): string => {
   if (url.endsWith("/")) return "text/html; charset=utf-8";
   return TYPES[new URL(url).pathname.split(".").pop() ?? ""] ?? "application/octet-stream";
 };
-/** Brings over the data of the old address: a page of its own, always from the network. */
-const MOVE = new URL("./move.html", sw.location.href).pathname;
+/** Pages and files outside the app (moving old data, what search engines read): always from the network. */
+const APART = /^(?:move\.html|robots\.txt|sitemap\.xml|og\.png|about(?:\/.*)?)$/;
+const BASE = new URL("./", sw.location.href).pathname;
 /** What an older version left behind. */
 const stale = (key: string) => key.startsWith("agora-") && key !== CACHE;
 
@@ -123,7 +124,7 @@ sw.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== sw.location.origin) return;
-  if (url.pathname === MOVE) return;
+  if (url.pathname.startsWith(BASE) && APART.test(url.pathname.slice(BASE.length))) return;
   e.respondWith(
     (async () => {
       // Opening a cache creates it: once a tampered one is dropped, stay on the network.
