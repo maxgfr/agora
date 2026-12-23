@@ -4,7 +4,7 @@
  */
 import type { JSX } from "preact";
 import { lazy, Suspense } from "preact/compat";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { handleScan, scanOpen } from "../../app/state";
 import { t } from "../i18n";
 import { CodeInput } from "./Codes";
@@ -19,7 +19,8 @@ export function ScanSheet(): JSX.Element | null {
     scanOpen.value = false;
     setError(null);
   };
-  useEffect(() => {
+  // Before the sheet is painted: a key pressed as it opens must not reach the page behind.
+  useLayoutEffect(() => {
     if (!open) return;
     const from = document.activeElement;
     dialog.current?.focus();

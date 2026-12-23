@@ -276,6 +276,7 @@ test("the scanner goes on after a code it does not know, and holds the focus", a
 
   await ada.page.getByTestId("scan").click();
   const dialog = ada.page.getByRole("dialog", { name: "Scan a code" });
+  await expect(dialog).toBeFocused();
   for (let i = 0; i < 6; i++) {
     await ada.page.keyboard.press("Tab");
     await expect(dialog.locator(":focus")).toHaveCount(1);
