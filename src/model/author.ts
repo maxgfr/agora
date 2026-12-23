@@ -40,6 +40,7 @@ import {
   type VouchEvent,
   voteTag,
   vouchMessage,
+  type WitnessEvent,
 } from "./events";
 
 export interface Me {
@@ -142,6 +143,13 @@ export function createRules(
 /** This device takes the founder's move `rules`. */
 export function createAgree(g: GroupKeys, me: Me, rules: string, now = Date.now()): AgreeEvent {
   const ev: AgreeEvent = { t: "agree", ts: now, rules, by: me.card.key, sig: "" };
+  ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
+  return ev;
+}
+
+/** This device saw a result: a motion that passed, or a move everyone it lists agreed to. */
+export function createWitness(g: GroupKeys, me: Me, of: string, now = Date.now()): WitnessEvent {
+  const ev: WitnessEvent = { t: "witness", ts: now, of, by: me.card.key, sig: "" };
   ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
   return ev;
 }

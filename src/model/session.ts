@@ -32,6 +32,7 @@ import {
   createRules,
   createVote,
   createVouchEvent,
+  createWitness,
   type Known,
   type Me,
   meFromKeys,
@@ -49,6 +50,7 @@ import {
   DOMAIN,
   eventId,
   type Genesis,
+  MAX_SEEN,
   type MemberCard,
   parseEvent,
   passTag,
@@ -435,7 +437,7 @@ export class GroupSession {
       view.rules === 1 && view.members.some((m) => m.key === founder)
         ? this.lastMove(() => true)
         : undefined;
-    this.pendingMove.value = last?.missing.length ? { id: last.id, missing: last.missing } : null;
+    this.pendingMove.value = last ? { id: last.id, missing: last.missing } : null;
     if (view.genesis && view.genesis.name !== this.record.name)
       this.updateRecord({ name: view.genesis.name });
     this.planDeadline(view);
@@ -496,7 +498,7 @@ export class GroupSession {
     };
     const view = this.view.value;
     if (view?.rulesId) inv.rules = view.rulesId;
-    else if (view?.rules === 1 && !this.doubt.value && this.moves.some((m) => !m.missing.length))
+    else if (view?.rules === 1 && !this.doubt.value && this.moves.some((m) => m.inForce))
       inv.rules = "";
     return inv;
   }
@@ -542,14 +544,23 @@ export class GroupSession {
     );
   }
 
-  /** What this device does by itself for a move: agree to it, or as the founder propose again. */
-  private moveStep(view: GroupView): { agree: string } | "propose" | undefined {
+  /**
+   * What this device does by itself for a move: agree to it, witness that everyone did, or as the
+   * founder propose again.
+   */
+  private moveStep(
+    view: GroupView,
+  ): { agree: string } | { witness: string } | "propose" | undefined {
     if (view.rules === 2 || !view.me || this.doubt.value) return undefined;
     const me = this.me.card.key;
-    if (view.genesis?.founder.key === me) {
-      const last = this.lastMove(() => true);
-      return last && !this.matches(view, last.ev) ? "propose" : undefined;
-    }
+    const founder = view.genesis?.founder.key ?? me;
+    const last = this.lastMove(() => true);
+    const fits = !!last && this.matches(view, last.ev);
+    if (last && !fits && founder === me) return "propose";
+    // The founder first: only her device knows whether she proposed something else.
+    if (last && fits && last.missing.length === 0 && !last.witnessed.has(me))
+      if (founder === me || last.witnessed.has(founder)) return { witness: last.id };
+    if (founder === me) return undefined;
     // Never two that do not replace each other: that is what keeps devices on the same one.
     const mine = this.lastMove((m) => m.agreed.has(me));
     const next = this.lastMove(
@@ -647,8 +658,9 @@ export class GroupSession {
       if (!members.has(ev.by)) continue;
       const v: Vouch = { by: ev.by, sig: ev.sig };
       if (view.rules === 2) {
-        if (!ev.seen) continue;
-        v.seen = ev.seen;
+        // Given while the group was moving: it still counts (`oldVouches` in ./roster.ts).
+        if (!ev.seen && !view.rulesId) continue;
+        if (ev.seen) v.seen = ev.seen;
         if (ev.of) v.of = ev.of;
         if (ev.auto) v.auto = true;
       } else if (ev.seen) continue;
@@ -921,7 +933,7 @@ export class GroupSession {
     this.admitting = true;
     try {
       await this.publish(
-        createAdmit(this.g, this.me, { vouches: this.vouches.value, ...this.seen() }),
+        createAdmit(this.g, this.me, { vouches: this.vouches.value, ...this.cameAfter() }),
       );
     } finally {
       this.admitting = false;
@@ -931,6 +943,23 @@ export class GroupSession {
   private seen(): { seen?: string[] } {
     const view = this.view.value;
     return view?.rules === 2 ? { seen: view.motions } : {};
+  }
+
+  /**
+   * What our admission says it came after: the motions we know of, and those members' devices saw
+   * pass that we cannot read before someone gives us the key.
+   */
+  private cameAfter(): { seen?: string[] } {
+    const view = this.view.value;
+    if (view?.rules !== 2) return {};
+    const members = new Set(view.members.map((m) => m.key));
+    const sealed = [...view.witnesses]
+      .filter(([id]) => !this.events.has(id))
+      .map(([id, by]) => ({ id, by: [...by].filter((k) => members.has(k)).length }))
+      .filter((x) => x.by > 0)
+      .sort((a, b) => b.by - a.by || (a.id < b.id ? -1 : 1));
+    const seen = [...view.motions, ...sealed.map((x) => x.id)];
+    return { seen: seen.slice(0, MAX_SEEN).sort() };
   }
 
   /** Starts a blind ticket request for `issuer` (base64url BLS public key); returns the request. */
@@ -1043,7 +1072,7 @@ export class GroupSession {
         vouches: held.vouches,
         ...(held.ticket ? { ticket: held.ticket } : {}),
         ...(held.pass ? { pass: held.pass } : {}),
-        ...this.seen(),
+        ...this.cameAfter(),
       },
       at,
     );
@@ -1124,6 +1153,7 @@ export class GroupSession {
       view.needsGrant.length === 0 &&
       view.needsPast.size === 0 &&
       this.toSecond(view).length === 0 &&
+      this.toWitness(view).length === 0 &&
       (this.postponed(view).length === 0 || this.expected(view) > Date.now()) &&
       !this.moveStep(view)
     )
@@ -1156,13 +1186,29 @@ export class GroupSession {
     }
     const step = this.moveStep(this.refresh());
     if (step === "propose") await this.moveToSecondRules();
-    else if (step) await this.publish(createAgree(this.g, this.me, step.agree));
+    else if (step && "agree" in step) await this.publish(createAgree(this.g, this.me, step.agree));
+    else if (step) await this.publish(createWitness(this.g, this.me, step.witness));
+    for (const id of this.toWitness(this.refresh()))
+      await this.publish(createWitness(this.g, this.me, id));
     for (const card of this.toSecond(view)) {
       const seen = this.requireMember().motions;
       await this.publish(createVouchEvent(this.g, this.me, card, Date.now(), { seen, auto: true }));
     }
     const [next] = this.postponed(this.refresh());
     if (next && this.expected(this.refresh()) <= Date.now()) await this.vouch(next);
+  }
+
+  /**
+   * Exclusions this device saw take effect, and did not say so. Once most devices did, nobody who
+   * turns up later without having heard of one can undo it.
+   */
+  private toWitness(view: GroupView): string[] {
+    const me = view.me?.key;
+    if (view.rules === 1 || !me) return [];
+    return view.polls
+      .filter((p) => p.passed && view.knownMotions.has(p.id) && p.poll.ring.includes(me))
+      .map((p) => p.id)
+      .filter((id) => !view.witnesses.get(id)?.has(me));
   }
 
   /**

@@ -14,6 +14,7 @@
  *  key      a new group key (or a known one) boxed to members' pqbox KEM keys
  *  rules    the founder proposes to move an older group to the second membership rules
  *  agree    a member's device takes that move: it knows the second rules, and holds the same roster
+ *  witness  a member's device saw a motion pass, or such a move agreed to by everyone it lists
  *
  * Membership has two sets of rules (see PROTOCOL.md, "Folding"). A group's genesis says which:
  * `genesis` the first, `genesis/2` the second. A `rules` event every member agreed to moves an
@@ -124,6 +125,20 @@ export interface AgreeEvent {
   ts: number;
   /** The `rules` event. */
   rules: string;
+  by: string;
+  sig: string;
+}
+
+/**
+ * A member's device saw a result: a motion to exclude that passed, or a move everyone agreed to.
+ * Once the devices of more than half of those it concerns say so, what arrives later cannot change
+ * it. A device does this by itself, whatever its member voted.
+ */
+export interface WitnessEvent {
+  t: "witness";
+  ts: number;
+  /** The motion (a poll) or the move (a `rules` event). */
+  of: string;
   by: string;
   sig: string;
 }
@@ -284,7 +299,8 @@ export type AgoraEvent =
   | Pledge
   | KeyEvent
   | RulesEvent
-  | AgreeEvent;
+  | AgreeEvent
+  | WitnessEvent;
 export type EventType = AgoraEvent["t"];
 
 /** Events readable by anyone holding the invitation (so newcomers can join). */
@@ -293,6 +309,7 @@ export const CONTROL: ReadonlySet<EventType> = new Set([
   "genesis/2",
   "rules",
   "agree",
+  "witness",
   "request",
   "passes",
   "vouch",
@@ -579,6 +596,9 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
     case "agree":
       if (!isId(e.rules) || !isKey(e.by) || !isBin(e.sig, 64)) return null;
       return raw as unknown as AgreeEvent;
+    case "witness":
+      if (!isId(e.of) || !isKey(e.by) || !isBin(e.sig, 64)) return null;
+      return raw as unknown as WitnessEvent;
     default:
       return null;
   }

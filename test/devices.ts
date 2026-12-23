@@ -1,9 +1,10 @@
 /** Simulated devices, some on the published app and some on this one, that pass events by hand. */
 import { setSystemTime } from "bun:test";
-import { open as openSealed } from "../src/crypto/seal";
-import { fromB64u } from "../src/lib/bytes";
+import { schnorrSign } from "../src/crypto/ristretto";
+import { open as openSealed, seal } from "../src/crypto/seal";
+import { fromB64u, toB64u, utf8 } from "../src/lib/bytes";
 import type { Invitation } from "../src/model/codes";
-import type { MemberCard } from "../src/model/events";
+import { type AgoraEvent, DOMAIN, type MemberCard, signedMessage } from "../src/model/events";
 import { foundGroup, type GroupRecord, GroupSession, joinRecord } from "../src/model/session";
 import { MemoryStore } from "../src/model/store";
 import { FakePC } from "./fake-rtc";
@@ -49,6 +50,8 @@ export async function start(
   record: GroupRecord,
   name: string,
   store = new MemoryStore(),
+  /** What the member does before the app has read what it stores. */
+  early: (s: GroupSession) => void = () => {},
 ): Promise<Device> {
   const Session = app === "old" ? OldSession : GroupSession;
   const s = new Session(
@@ -63,7 +66,9 @@ export async function start(
     { onRecord: () => {} },
   );
   const d = { name, app, s, store };
-  await s.start();
+  const started = s.start();
+  early(s);
+  await started;
   return d;
 }
 
@@ -74,6 +79,15 @@ export async function give(from: Device, to: Device, order?: (wires: string[]) =
     .filter(([wireId]) => !has?.has(wireId))
     .map(([, wire]) => wire);
   for (const w of order ? order(wires) : wires) await to.s.ingest(w, true);
+}
+
+/** What a modified app can say: that it saw a result, whatever happened. */
+export async function claim(d: Device, of: string): Promise<void> {
+  const { g, me } = d.s;
+  const ev = { t: "witness", ts: Date.now(), of, by: me.card.key, sig: "" } as AgoraEvent;
+  ev.sig = toB64u(schnorrSign(DOMAIN.pop, me.sign.secret, signedMessage(g.groupId, ev)));
+  await d.s.ingest(toB64u(seal(g.linkKey, g.groupId, utf8(JSON.stringify(ev)))), true);
+  await idle(d);
 }
 
 export const names = (d: Device) =>
@@ -95,13 +109,16 @@ export class Group {
     readonly inv: Invitation,
   ) {}
 
-  static async found(name: string, o: { app?: App; vouches?: number; rules?: 1 | 2 } = {}) {
+  static async found(
+    name: string,
+    o: { app?: App; vouches?: number; rules?: 1 | 2; tickets?: boolean } = {},
+  ) {
     const clock = new Clock();
     const { record, genesis } = foundGroup({
       name: "G",
       about: "",
       vouches: o.vouches ?? 1,
-      organizer: false,
+      organizer: !!o.tickets,
       memberName: name,
       rules: o.rules,
     });
@@ -166,11 +183,20 @@ export class Group {
     return d;
   }
 
+  /** A device comes in with a ticket from the founder, knowing only what it holds by then. */
+  async ticket(d: Device): Promise<void> {
+    const issuer = d.s.view.value?.policy?.issuers[0] as string;
+    const answer = (this.all[0] as Device).s.signTicket(d.s.requestTicket(issuer));
+    await d.s.acceptTicket(answer, 3_600_000);
+    await d.s.admitNow();
+    await idle(d);
+  }
+
   /** The same device after its app was updated (or opened again). */
-  async restart(name: string, app: App): Promise<Device> {
+  async restart(name: string, app: App, early?: (s: GroupSession) => void): Promise<Device> {
     const old = this.d(name);
     old.s.close();
-    const d = await start(app, old.s.record, name, old.store);
+    const d = await start(app, old.s.record, name, old.store, early);
     this.all[this.all.indexOf(old)] = d;
     return d;
   }

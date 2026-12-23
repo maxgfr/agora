@@ -204,7 +204,12 @@ function RulesNotice(props: { s: GroupSession; view: GroupView }): JSX.Element |
           {error}
         </p>
       )}
-      {pending && (
+      {pending?.missing.length === 0 && (
+        <p class="notice" role="status">
+          {t("moveAlmost")}
+        </p>
+      )}
+      {pending && pending.missing.length > 0 && (
         <div class="notice stack-tight" role="status" data-testid="pending-move">
           <p>
             <strong>{t("movePending", { n: pending.missing.length })}</strong>

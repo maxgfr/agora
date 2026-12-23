@@ -3,7 +3,7 @@
  * test/old) next to this one. And what an excluded founder can do with an older group.
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { excluded, Group, give, idle, names, titles } from "../../test/devices";
+import { claim, excluded, Group, give, idle, names, titles } from "../../test/devices";
 import { randomBytes } from "../lib/bytes";
 import { createAgree, createKeyEvents, createRules } from "./author";
 import { inviteFragment, parseInvite } from "./codes";
@@ -41,7 +41,8 @@ describe("a founder excluded from an older group", () => {
         const list = alone ? ["ada"] : ["ada", "bob", "carol", "dan"];
         const at = dated === "now" ? Date.now() : (ada.view.value?.genesis?.ts as number) + 1;
         const keys = list.map((n) => g.d(n).s.me.card.key);
-        await ada.publish(createRules(ada.g, ada.me, keys, [], at));
+        // Her modified app also says that everyone took it.
+        await claim(g.d("ada"), await ada.publish(createRules(ada.g, ada.me, keys, [], at)));
         await g.settle();
         for (const n of ["bob", "carol", "dan"]) {
           expect(g.d(n).s.view.value?.rules).toBe(1);
@@ -168,6 +169,10 @@ describe("a moved group", () => {
     await g.sync();
     await g.d("dan").s.maintain();
     await g.sync();
+    for (const n of ["ada", "bob", "carol"]) {
+      await g.d(n).s.maintain();
+      await g.sync();
+    }
     expect(g.d("dan").s.view.value?.rules).toBe(2);
     const eve = await g.add("eve");
     const now = g.all.filter((d) => d.name !== "dan");
@@ -232,6 +237,7 @@ describe("a moved group", () => {
     await g.settle();
     const { s } = g.d("ada");
     const id = await s.publish(createRules(s.g, s.me, [s.me.card.key], [], 1000));
+    await claim(g.d("ada"), id);
     await g.settle();
     everyone(g, "bob", "carol", "dan");
     // Someone new, with an older link: two lists are signed, so they are not let in on a guess.
@@ -261,6 +267,7 @@ describe("a moved group", () => {
     // Even with an accomplice whose modified app agrees.
     const carol = g.d("carol").s;
     await carol.publish(createAgree(carol.g, carol.me, eventId(rules)));
+    for (const n of ["ada", "carol"]) await claim(g.d(n), eventId(rules));
     await g.settle();
     for (const n of ["bob", "dan", "eve"]) {
       expect(g.d(n).s.view.value?.rules).toBe(1);

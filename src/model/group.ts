@@ -40,7 +40,14 @@ import {
   voteTag,
 } from "./events";
 import { type KeyState, readKeys } from "./keys";
-import { buildRoster, type Motion, type Verdict, votesNeeded } from "./roster";
+import {
+  buildRoster,
+  type Motion,
+  readWitnesses,
+  type Verdict,
+  votesNeeded,
+  type Witnesses,
+} from "./roster";
 
 export interface MemberView extends MemberCard {
   /** The member's pqbox KEM public key (checked against the card's `box`). */
@@ -115,6 +122,8 @@ export interface GroupView {
   motions: string[];
   /** Every motion known, whatever became of it. */
   knownMotions: ReadonlySet<string>;
+  /** Whose devices saw which result: some may be about motions this device cannot read yet. */
+  witnesses: Witnesses;
   /** The current key, when it is not the link key. */
   currentKey?: Bytes;
   /** Second rules: whom that key was made without. */
@@ -207,6 +216,7 @@ export function fold(
     rules: 1,
     motions: [],
     knownMotions: new Set(),
+    witnesses: new Map(),
     currentKeyOut: [],
     passBatches: [],
   };
@@ -214,6 +224,7 @@ export function fold(
   if (genesis?.t !== "genesis" && genesis?.t !== "genesis/2") return view;
   if (!valid.has(genesisId)) return view;
   view.genesis = genesis;
+  view.witnesses = readWitnesses(events, valid);
   view.policy = genesis.policy;
   const policy = genesis.policy;
 
@@ -333,6 +344,7 @@ export function fold(
       admits,
       vouches,
       motions: known,
+      witnesses: view.witnesses,
       passImage,
       oldVouches: !!from,
       now,
@@ -408,7 +420,9 @@ export function fold(
       roster.has(key) ? isMember(key, at) : r.ever.has(key);
     for (const { id, ev } of items) {
       if (ev.t === "poll" || ev.t === "action") {
-        if (!ev.ring.every((k) => wasMember(k, ev.ts))) continue;
+        // A motion that counts shows, even if someone in its ring turns out to have been excluded.
+        const counts = ev.t === "poll" && verdicts.get(id)?.sound;
+        if (!counts && !ev.ring.every((k) => wasMember(k, ev.ts))) continue;
         let rosterSize = 0;
         for (const m of roster.values())
           if (m.admittedAt <= ev.ts + SKEW_MS && isMember(m.key, ev.ts)) rosterSize++;

@@ -537,6 +537,15 @@ test("an older group keeps its rules until its founder moves it; everyone follow
   }
   await c.s.maintain();
   await w.sync();
+  // Everyone agreed: ada's device says so, then most of them.
+  await w.a.s.maintain();
+  await w.sync();
+  for (const d of w.all) {
+    expect(d.s.view.value?.rules).toBe(1);
+    expect(d.s.pendingMove.value?.missing).toEqual([]);
+  }
+  await w.b.s.maintain();
+  await w.sync();
   for (const d of w.all) {
     expect(d.s.view.value?.rules).toBe(2);
     expect(d.s.record.rules).toBe(d.s.view.value?.rulesId as string);

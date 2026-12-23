@@ -111,6 +111,8 @@ All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url
   to move a group made under the first rules to the second; `replaces` is the proposal it stands for
   (see "Moving an older group")
 - `agree {rules, by, sig: pop}` — a member's device takes the proposal `rules` (an event id)
+- `witness {of, by, sig: pop}` — a member's device saw the result `of` (an event id): a motion to exclude
+  that passed, or a proposal to move everyone agreed to. Sealed with the link key, like `rules` and `agree`
 - `admit {member: card, boxKey, vouches: [{by, sig, seen?, of?, auto?}], ticket?: {issuer, sig}, pass?: {batch, sig}, seen?, sig: pop}`
   — `pass.sig` is an LSAG over the batch's keys, tag `"agora/v1/tag/pass:" ‖ groupId ‖ batch`,
   message `SHA-256("agora/v2/pass" ‖ groupId ‖ key ‖ box)`: its key image spends the password
@@ -204,6 +206,9 @@ admission needs.
    `max(1, need - 1)` members already tied, other than the target, vouched for them (in the admission
    or in a `vouch` event that has not seen the motion), or if someone tied names them as a voucher,
    starting from the ring. For someone let in by one member alone, that member's vouch is not enough.
+   - **A result stays.** Someone who came in since without having heard of the motion counts as if they had
+     always been there. That does not undo it if more than half of the members it concerns, them included and
+     the target left out, have a `witness` event for it, and option 0 has more than half of its ring.
    - Motions against a root are judged first, then by id. If members of a ring no longer stand
      once the motions already passed are applied, as many "yes" are set aside.
 5. **Late members.** A member outside the ring of a motion that passed, whose admission has not
@@ -212,7 +217,8 @@ admission needs.
    excluded). Until then their own `key` events are ignored, and their device does not write. Being in
    the ring of a later motion that passed settles it too.
 6. Votes, pledges, polls and actions count as under the first rules, and a poll stays readable if
-   the admission of someone in its ring stops counting later.
+   the admission of someone in its ring stops counting later. A motion shows as long as rule 4 can make it
+   pass, even if someone in its ring turns out to have been excluded before it was made.
 7. **Keys.** No date counts. A key is **safe** if a current member who is not late has a `key` event for
    it whose `out` holds everyone excluded, and no current member boxed it to one of them. Members
    write with a safe key and no other; of several, the one whose first `key` event is dated last.
@@ -222,7 +228,10 @@ admission needs.
      not go to that member until another member gives it (as in 5).
 
 **What a device does.** A member's device adds `seen` to what it signs. It gives `of` to one
-newcomer at a time. Where `k = 1`, a second member's device vouches by itself for a newcomer a
+newcomer at a time: the next one waits until they are in, or ten minutes, and the device then vouches for
+them again by itself. A newcomer's admission also names, in `seen`, the motions members witnessed that the
+newcomer cannot read yet. When a motion passes, the device of each member in its ring says so (`witness`),
+whatever that member voted. Where `k = 1`, a second member's device vouches by itself for a newcomer a
 member vouched for (`auto`): the first vouch lets the person in, the second witnesses it. It does the same for
 members let in by someone who was alone, and two devices do so for whoever used an entry password.
 
@@ -248,18 +257,23 @@ Only the group's founder can propose, and everyone's device decides:
 2. The device of each member in it publishes `agree` by itself, if it holds the very same members and
    exclusions (so the founder among the members). It never agrees to two proposals unless the second
    `replaces` the first. An app that does not know the second rules cannot agree.
-3. Once every member in the list agreed (its author did by signing it), the move takes effect. From then
+3. Once every member in the list agreed (its author did by signing it), the founder's device publishes a
+   `witness` of it, unless she proposed another since; then the other members' devices do. Each does so only
+   if it still holds the very same members and exclusions. The move takes effect once more than half of the
+   list did. An agreement that arrives after the founder replaced the proposal changes nothing, and
+   neither does a founder who keeps her `witness` for the day she is excluded. From then
    on nothing under the first rules changes the roster: an older motion that had not taken effect is
    judged by rule 4, an older admission by rule 2. Polls, votes, actions and keys are read as before.
-4. If the members change before that, the founder's device proposes again, with `replaces`.
+4. If the members change before that, the founder's device proposes again, with `replaces`. Vouches of the
+   first rules still count for someone let in at that very moment; a second member's device gives the other.
 
 Until the move takes effect every device keeps to the first rules, updated or not.
 
 **Which move a device follows** (`src/model/move.ts`; dates play no part):
 
-- the last one it agreed to that is complete; else
+- the last one it agreed to that took effect; else
 - the one its invitation names; else, for someone who was not a member when they first heard of it,
-- the only complete one, if the founder is a member under the first rules and more than half of the
+- the only one that took effect, if the founder is a member under the first rules and more than half of the
   members under them agreed to it (events that carry `seen` left aside: they were written after a move).
   A proposal gives way to one that `replaces` it if more than half of its members took that one too.
 
@@ -283,7 +297,7 @@ messages of 128 KiB (`nos.lol`, `nostr.mom`) or 1 MB (`relay.damus.io`, `relay.p
 | move (`rules`), with as many people excluded as in | 3.2 KiB   | 11 KiB     | 43 KiB      | 43 KiB             |
 
 An admission takes 5.8 KiB with two vouches, 43 KiB if both name 256 motions, and **86 KiB** with three
-such vouches; an `agree` 0.8 KiB; a `key` event at most 43 KiB. The two in bold are the only ones a relay
+such vouches; an `agree` or a `witness` 0.8 KiB; a `key` event at most 43 KiB. The two in bold are the only ones a relay
 with strfry's defaults may refuse: a poll with very long texts in a group of over about 200, and an
 admission in a group that wants three vouches or more and has voted on hundreds of exclusions. The app
 says when no relay took a poll; peers still pass on an admission.

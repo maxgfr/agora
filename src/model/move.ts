@@ -4,17 +4,21 @@
  *
  * A date never decides. The founder proposes a roster; the device of every member it lists signs
  * that it agrees, and only does so when it holds the very same members and exclusions, the founder
- * among the members. The move takes effect once they all did, so:
+ * among the members. Once they all did, the founder's device witnesses it, unless she proposed
+ * another since, then the others', unless the members changed. The move takes effect when more than
+ * half of them did, and nothing that arrives later changes that. So:
  *
  * - a founder who was excluded cannot move anything, whatever date she gives: no device that knows
  *   of it agrees, and one that did not agree does not follow;
  * - nobody is left behind on an app that does not know the second rules: it cannot agree. An app
- *   that kept to the first rules would take an excluded person for a member, and hand them the key.
+ *   that kept to the first rules would take an excluded person for a member, and hand them the key;
+ * - an agreement that arrives late does not bring back a proposal the founder replaced.
  *
  * Someone who joins later never agreed to anything. The invitation says which move its author
  * follows. Without that, they follow the only one there is, if what they hold does not contradict it.
  */
 import type { AgoraEvent, RulesEvent } from "./events";
+import { readWitnesses, votesNeeded } from "./roster";
 
 export interface Move {
   id: string;
@@ -23,6 +27,10 @@ export interface Move {
   agreed: Set<string>;
   /** Members it lists whose device did not (yet). */
   missing: string[];
+  /** Members it lists whose device saw that nobody was missing. */
+  witnessed: Set<string>;
+  /** Most of them did: it takes effect. */
+  inForce: boolean;
 }
 
 /** The founder's proposals, and who agreed to each. */
@@ -34,14 +42,26 @@ export function readMoves(
   const moves = new Map<string, Move>();
   for (const [id, ev] of events)
     if (ev.t === "rules" && valid.has(id) && ev.by === founder && ev.members.includes(founder))
-      moves.set(id, { id, ev, agreed: new Set([founder]), missing: [] });
+      moves.set(id, {
+        id,
+        ev,
+        agreed: new Set([founder]),
+        missing: [],
+        witnessed: new Set(),
+        inForce: false,
+      });
   for (const [id, ev] of events)
     if (ev.t === "agree" && valid.has(id)) {
       const m = moves.get(ev.rules);
       if (m?.ev.members.includes(ev.by)) m.agreed.add(ev.by);
     }
   const list = [...moves.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
-  for (const m of list) m.missing = m.ev.members.filter((k) => !m.agreed.has(k));
+  const witnesses = readWitnesses(events, valid);
+  for (const m of list) {
+    m.missing = m.ev.members.filter((k) => !m.agreed.has(k));
+    m.witnessed = new Set(m.ev.members.filter((k) => witnesses.get(m.id)?.has(k)));
+    m.inForce = !m.missing.length && m.witnessed.size >= votesNeeded(m.ev.members.length);
+  }
   return list;
 }
 
@@ -65,7 +85,7 @@ export interface FirstRules {
 export interface Choice {
   /** The move to follow (undefined: the first rules). */
   follow?: string;
-  /** A move everyone it lists agreed to is there, and this device cannot tell if it is right. */
+  /** A move in force is there, and this device cannot tell if it is right. */
   doubt: boolean;
 }
 
@@ -80,7 +100,7 @@ export function chooseMove(o: {
   /** Who is in under the first rules, from what does not say it came after a move. */
   first: () => FirstRules;
 }): Choice {
-  const done = o.moves.filter((m) => m.missing.length === 0);
+  const done = o.moves.filter((m) => m.inForce);
   if (done.length === 0) return { doubt: !!o.pin };
   // What this device agreed to. It never agrees to a second one that does not replace the first,
   // so there is one last.

@@ -12,11 +12,14 @@
  *   author chose: everyone in the group who does not say they came after it.
  * - A motion that passes fixes the roster: the excluded member's vouches only stand for the
  *   people in its ring.
+ * - A result that the devices of most of those it concerns witnessed stays, whoever turns up later
+ *   without having heard of it. Fewer do not count: they could have left the others out.
  *
  * PROTOCOL.md has the full rules, SECURITY.md what they cannot do.
  */
 import {
   type Admit,
+  type AgoraEvent,
   MIN_VOUCHES,
   type Policy,
   type Poll,
@@ -66,6 +69,8 @@ export interface RosterInput {
   admits: readonly [string, Admit][];
   vouches: readonly VouchEvent[];
   motions: readonly Motion[];
+  /** Whose devices saw a motion pass. */
+  witnesses: Witnesses;
   /** The key image an entry password leaves, if it is from one of the organizers' batches. */
   passImage: (admit: Admit) => string | undefined;
   /** Whether vouches that say nothing of what was seen count (groups made under the first rules). */
@@ -89,6 +94,20 @@ export interface Roster {
 
 export function votesNeeded(members: number): number {
   return Math.floor(members / 2) + 1;
+}
+
+/** By result (a motion, or a move to the second rules): the keys of those whose device saw it. */
+export type Witnesses = ReadonlyMap<string, ReadonlySet<string>>;
+
+export function readWitnesses(
+  events: ReadonlyMap<string, AgoraEvent>,
+  valid: ReadonlySet<string>,
+): Witnesses {
+  const out = new Map<string, Set<string>>();
+  for (const [id, ev] of events)
+    if (ev.t === "witness" && valid.has(id))
+      out.set(ev.of, (out.get(ev.of) ?? new Set()).add(ev.by));
+  return out;
 }
 
 /** Vouches an admission needs, whatever the group's size (0: vouching is off). */
@@ -282,11 +301,18 @@ export function buildRoster(input: RosterInput): Roster {
     const still = standing(accepted);
     const lost = m.poll.ring.filter((k) => !still.has(k)).length;
     const enough = m.yes - lost >= votesNeeded(concerned.size - lost);
+    const counted = m.yes >= needed && enough;
+    // Members who turn up without having heard of it do not undo what most devices saw pass.
+    const ringNeeds = votesNeeded(m.poll.ring.length);
+    const saw = [...(input.witnesses.get(m.id) ?? [])].filter(
+      (k) => k !== m.target && concerned.has(k) && still.has(k),
+    );
+    const kept = !counted && saw.length >= needed && m.yes >= ringNeeds;
     const verdict: Verdict = {
-      passed: sound && input.now >= m.poll.closes && m.yes >= needed && enough,
+      passed: sound && input.now >= m.poll.closes && (counted || kept),
       members: concerned.size,
-      needed,
-      omitted: [...concerned].filter((k) => !inRing(m, k)).sort(),
+      needed: kept ? Math.min(needed, ringNeeds) : needed,
+      omitted: kept ? [] : [...concerned].filter((k) => !inRing(m, k)).sort(),
       sound,
     };
     cache.set(m.id, verdict);

@@ -182,6 +182,8 @@ const fr = {
     "Ce groupe suit les premières règles : une personne seule peut y faire exclure quelqu'un, et un exclu peut revenir. Seul son fondateur peut proposer les nouvelles.",
   useNewRules: "Proposer les nouvelles règles",
   movePending: "Nouvelles règles proposées : {n} appareil(s) attendu(s)",
+  moveAlmost:
+    "Tous les appareils ont accepté les nouvelles règles. Elles s'appliquent dès que la plupart l'ont confirmé.",
   movePendingHint:
     "Ces membres n'ont pas ouvert l'application depuis, ou ne l'ont pas mise à jour. D'ici là, les premières règles s'appliquent à tout le monde. Si l'un d'eux n'utilise plus le groupe, proposez son exclusion : la proposition repart ensuite sans lui.",
   excludedMembers: "Membres exclus",
@@ -482,6 +484,8 @@ const en: Dict = {
     "This group follows the first rules: one person alone can have someone excluded, and an excluded person can come back. Only its founder can propose the new ones.",
   useNewRules: "Propose the new rules",
   movePending: "New rules proposed: waiting for {n} device(s)",
+  moveAlmost:
+    "Every device agreed to the new rules. They apply as soon as most of them confirm it.",
   movePendingHint:
     "These members have not opened the app since, or have not updated it. Until they do, the first rules apply to everyone. If one of them no longer uses the group, propose their exclusion: the proposal then goes out again without them.",
   excludedMembers: "Excluded members",

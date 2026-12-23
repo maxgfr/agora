@@ -30,6 +30,11 @@
   once they are out, the people only they stand behind count for nothing.
 - **A motion counts the members there were when it was made**, as those who joined since say so. One
   that stays open for long can be decided by few.
+- **An exclusion is safe from newcomers once most devices saw it.** Each device says so by itself when the
+  motion passes. Before that, or in a group of three or less, someone who comes in with a ticket or a
+  password and says they had not heard of it still counts, and may take its majority away; so can several
+  such people sent by an organizer or by someone who holds unused passwords. The person it excluded is
+  then in again: exclude them, and the newcomers, once more. Nothing in the events tells such a person from a member the motion left out.
 - **Dormant members count.** A motion needs more than half of the members, those who left without
   a word included. A group most of whom are gone can no longer exclude anyone.
 - **Groups made with the first rules** keep them until they move (Members tab). Until then, one member
@@ -37,11 +42,15 @@
   of someone who came in between two exclusions, does not see the second and may hand the new key to who it
   was about. Updated devices notice and change the key again, twice at most: such an app would give out
   each of them. The founder proposes the move, and it takes
-  effect once the device of every member agreed, which an updated app does by itself. This is on purpose:
+  effect once the device of every member agreed, and then most of them saw that they all did, which an
+  updated app does by itself. This is on purpose:
   an app that is not updated would keep counting someone expelled as a member and hand them the new key.
   So **one member who never updates keeps the whole group on the first rules**; the others see who is
   missing, and can expel someone who no longer uses the group. A group whose founder left or was expelled
   cannot move: start a new one.
+- **Someone let in at the very moment a group moves** by a member whose device had not heard that the move
+  took effect is not in for the others until a second member's device vouched for them, which it does by itself. If their
+  app is not updated, they have to update it first.
 - **Someone who joins a moved group trusts whoever invited them.** The invitation says which list of
   members to start from. An older link does not: if a founder expelled since signed another list, a
   newcomer's device lets nobody in and asks for a fresh link. A founder who was not expelled, and the

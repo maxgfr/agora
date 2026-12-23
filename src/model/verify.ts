@@ -71,6 +71,7 @@ export function plan(
         return schnorrVerify(DOMAIN.vouch, fromB64u(ev.by), vouchMessage(groupId, ev.for, ev), sig);
       case "rules":
       case "agree":
+      case "witness":
         return schnorrVerify(DOMAIN.pop, fromB64u(ev.by), msg, sig);
       case "admit": {
         if (!schnorrVerify(DOMAIN.pop, fromB64u(ev.member.key), msg, sig)) return false;
