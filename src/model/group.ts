@@ -366,7 +366,9 @@ export function fold(
     };
     for (const { key, at } of from?.excluded ?? [])
       roster.set(key, { ...viewOf(key), excludedAt: at });
-    for (const key of r.standings.keys()) {
+    // Whoever a motion excluded is out by name, even once nobody left stands behind them: the next
+    // keys have to leave them out.
+    for (const key of new Set([...r.standings.keys(), ...r.excluded.keys()])) {
       const m = viewOf(key);
       const at = r.excluded.get(key);
       if (at !== undefined) m.excludedAt = at;

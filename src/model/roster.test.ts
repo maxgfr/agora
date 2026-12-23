@@ -262,6 +262,39 @@ describe("motions to exclude", () => {
     expect(v.polls.find((p) => p.id === second)?.needed).toBe(4);
   });
 
+  test("someone excluded is still named as such once their voucher is excluded too", async () => {
+    const c = await club(["carol", "dan", "eve"]);
+    const all = ["ada", "bob", "carol", "dan", "eve"];
+    const first = c.motion("bob", "carol", all, {
+      at: 3 * HOUR,
+      closes: 4 * HOUR,
+      yes: ["ada", "bob", "dan"],
+    });
+    c.motion("bob", "ada", ["ada", "bob", "dan", "eve"], {
+      at: 5 * HOUR,
+      closes: 6 * HOUR,
+      yes: ["bob", "dan", "eve"],
+      seen: [first],
+    });
+    // Eve heard of the last one only: her key goes to carol too.
+    const { members } = await c.view(3 * HOUR);
+    const to = members.filter((m) => m.name !== "ada");
+    for (const ev of createKeyEvents(
+      c.g,
+      c.me("eve"),
+      randomBytes(32),
+      to,
+      7 * HOUR,
+      c.keys("ada"),
+    ))
+      c.add(ev);
+    const v = await sameInEveryOrder(c);
+    expect(names(v)).toEqual(["bob", "dan", "eve"]);
+    expect(v.excluded.map((m) => m.name).sort()).toEqual(["ada", "carol"]);
+    // It is not one to write with.
+    expect(v.needsRekey).toBe(true);
+  });
+
   test("two motions at once: both can pass, one against each other's author too", async () => {
     const c = await club(["carol", "dan", "eve"]);
     const all = ["ada", "bob", "carol", "dan", "eve"];
