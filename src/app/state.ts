@@ -442,7 +442,10 @@ export async function createGroup(opts: {
 export async function joinGroup(invite: Invitation, memberName: string): Promise<string> {
   pendingInvite = null;
   const existing = groups.value.find((g) => g.genesisId === invite.genesisId);
-  if (existing) return existing.id;
+  if (existing) {
+    sessions.get(existing.id)?.pinMove(invite.rules);
+    return existing.id;
+  }
   const record = joinRecord(invite, memberName || undefined);
   groups.value = [...groups.value, record];
   await save();

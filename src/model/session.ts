@@ -197,6 +197,10 @@ export class GroupSession {
   private relaysUp = 0;
   private retry: ReturnType<typeof setInterval> | undefined;
   private moves: Move[] = [];
+  /** What the store held is all in. */
+  private loaded = false;
+  /** What an invitation opened here says of the list of members, kept until it is needed. */
+  private invited: string | undefined;
 
   constructor(
     public record: GroupRecord,
@@ -228,6 +232,7 @@ export class GroupSession {
     } catch {
       this.storageFailed.value = true;
     }
+    this.loaded = true;
     if (!this.net.offline && !this.closed) this.connect();
     await this.recompute();
     this.scheduleAdmit();
@@ -378,6 +383,12 @@ export class GroupSession {
         });
         this.verifying.value = null;
         this.show(valid);
+        // Everything known is in, and it takes the invitation to tell which list is right.
+        const pin = this.doubt.value && this.loaded && !this.again ? this.invited : undefined;
+        if (pin !== undefined && pin !== this.record.rules) {
+          this.updateRecord({ rules: pin });
+          this.again = true;
+        }
         // New keys: what was unreadable may open now.
         if (this.newKeys) {
           this.newKeys = false;
@@ -490,10 +501,13 @@ export class GroupSession {
     return inv;
   }
 
-  /** A fresh invitation says which list of members to start from, where this device could not tell. */
+  /**
+   * A fresh invitation says which list of members to start from, if this device cannot tell: now,
+   * or once it has read what it holds and what the others send.
+   */
   pinMove(rules: string | undefined): void {
-    if (rules === undefined || !this.doubt.value) return;
-    this.updateRecord({ rules });
+    if (rules === undefined) return;
+    this.invited = rules;
     this.schedule();
   }
 
