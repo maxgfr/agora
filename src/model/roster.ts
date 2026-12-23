@@ -133,6 +133,14 @@ export function buildRoster(input: RosterInput): Roster {
     votesFor.set(v.for.key, list);
   }
 
+  /**
+   * Whether a motion that passed knew `key`: in its ring, or out already by a motion it had seen.
+   * That one's ring then says whom they let in.
+   */
+  const knew = (m: Motion, key: string) =>
+    inRing(m, key) ||
+    (m.poll.seen ?? []).some((id) => motions.get(id)?.target === key && cache.get(id)?.passed);
+
   /** The vouches of `admit` that count, given who stands and which motions passed. */
   const count = (
     admit: Admit,
@@ -146,7 +154,7 @@ export function buildRoster(input: RosterInput): Roster {
       if (v.by === key || good.has(v.by) || !standings.has(v.by)) continue;
       if (v.seen === undefined && !input.oldVouches) continue;
       // An excluded member's word stands only for the people the motion knew.
-      if (passed.some((m) => m.target === v.by && !inRing(m, key))) continue;
+      if (passed.some((m) => m.target === v.by && !knew(m, key))) continue;
       good.set(v.by, v);
     }
     const vouches = [...good.values()];

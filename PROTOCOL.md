@@ -193,7 +193,8 @@ admission needs.
 
    Vouches without `seen` count only in a group moved by a `rules` event.
 3. **A vouch by an excluded member** counts only for keys in the ring of the motion that excluded
-   them.
+   them, and for those already excluded by a motion that one has _seen_: whoever these let in before
+   stays.
 4. **A motion** (`poll` with `exclude`) is judged against the group as its author knew it: the
    motions in its `seen` that passed, and whose target its ring leaves out, are applied first. In a
    motion made under these rules (it has `seen`, or the genesis is `genesis/2`) a "yes" stays: a later "no" of the same key image does not replace it. It passes at `closes` if

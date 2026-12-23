@@ -295,6 +295,30 @@ describe("motions to exclude", () => {
     expect(v.needsRekey).toBe(true);
   });
 
+  test("whoever an excluded member let in stays once that member's own voucher is excluded", async () => {
+    const c = await club(["carol"]);
+    // Bob and carol let dan in, bob and dan let eve in. Ada stood behind carol.
+    await c.join("dan", ["bob", "carol"], 2 * HOUR + 10);
+    await c.join("eve", ["bob", "dan"], 2 * HOUR + 11);
+    await c.join("fred", ["bob", "eve"], 2 * HOUR + 12);
+    const first = c.motion("bob", "carol", ["ada", "bob", "carol", "dan", "eve", "fred"], {
+      at: 3 * HOUR,
+      closes: 4 * HOUR,
+      yes: ["ada", "bob", "dan", "eve"],
+    });
+    c.motion("bob", "ada", ["ada", "bob", "dan", "eve", "fred"], {
+      at: 5 * HOUR,
+      closes: 6 * HOUR,
+      yes: ["bob", "dan", "eve"],
+      seen: [first],
+    });
+    // Carol cannot let anyone else in, whatever the date.
+    await c.join("friend", ["bob", "carol"], 2 * HOUR + 13);
+    const v = await sameInEveryOrder(c);
+    expect(names(v)).toEqual(["bob", "dan", "eve", "fred"]);
+    expect(v.excluded.map((m) => m.name).sort()).toEqual(["ada", "carol"]);
+  });
+
   test("two motions at once: both can pass, one against each other's author too", async () => {
     const c = await club(["carol", "dan", "eve"]);
     const all = ["ada", "bob", "carol", "dan", "eve"];
