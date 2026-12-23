@@ -1,8 +1,9 @@
 /**
  * Random histories over several devices: people come in, polls, votes, exclusions, keys, moves to
  * the second rules, while devices go offline and hear of things late, in any order. In the end every
- * device must agree on the members, the votes and the key; and nothing written by a device that knew
- * of an exclusion may open for the person excluded.
+ * device must agree on the members, the votes and the key; nobody may be lost on the way, nor an
+ * exclusion most devices saw be undone by who comes in later; and nothing written by a device that
+ * knew of an exclusion may open for the person excluded.
  *
  * AGORA_RANDOM_SEED runs one history again; AGORA_RANDOM_RUNS more of them.
  */
@@ -67,6 +68,29 @@ interface Kind {
   rules: 1 | 2;
   vouches: number;
   move: boolean;
+  /** The founder is an organizer: half of the newcomers come in with a ticket. */
+  tickets?: boolean;
+}
+
+/**
+ * Exclusions that most of those they concern know of, all devices being up to date, even with one
+ * more member who never heard of them.
+ */
+function settled(d: Device): string[] {
+  const v = view(d);
+  const { events } = d.s as unknown as { events: ReadonlyMap<string, AgoraEvent> };
+  const admits = [...events.values()].flatMap((ev) => (ev.t === "admit" ? [ev] : []));
+  const heard = (key: string, id: string) =>
+    admits.some((a) => a.member.key === key && [a, ...a.vouches].some((x) => x.seen?.includes(id)));
+  const sure = v.polls.filter((p) => {
+    if (!p.passed) return false;
+    const rest = [...v.members, ...v.excluded].filter(
+      (m) => !p.poll.ring.includes(m.key) && !heard(m.key, p.id),
+    );
+    const all = p.poll.ring.length + rest.length + 1;
+    return v.members.filter((m) => p.poll.ring.includes(m.key)).length * 2 > all;
+  });
+  return [...new Set(sure.map((p) => p.poll.exclude as string))].sort();
 }
 
 let group: Group | undefined;
@@ -78,6 +102,7 @@ async function history(seed: number, kind: Kind): Promise<void> {
     app: pick(kind.apps),
     vouches: kind.vouches,
     rules: kind.rules,
+    tickets: !!kind.tickets,
   });
   group = g;
   const everybody = ["m0"];
@@ -115,7 +140,10 @@ async function history(seed: number, kind: Kind): Promise<void> {
       await give(v, d);
       await idle(d);
     }
-    for (const v of by) await v.s.vouch(d.s.me.card);
+    if (kind.tickets && next(2)) {
+      await g.ticket(d);
+      for (const v of by) await give(d, v, shuffle);
+    } else for (const v of by) await v.s.vouch(d.s.me.card);
     for (const v of by) await give(v, d, shuffle);
     await idle(d);
   };
@@ -213,6 +241,16 @@ async function history(seed: number, kind: Kind): Promise<void> {
   expect(inside.length).toBeGreaterThan(0);
   const want = shape(inside[0] as Device);
   for (const d of inside) expect([d.name, d.app, shape(d)]).toEqual([d.name, d.app, want]);
+  // Those everyone saw come in are in, or out by a motion everyone still sees.
+  const end = view(inside[0] as Device);
+  const there = new Set([...end.members, ...end.excluded].map((m) => m.key));
+  for (const n of everybody.slice(0, 5))
+    expect([n, there.has(g.d(n).s.me.card.key)]).toEqual([n, true]);
+  for (const m of end.excluded)
+    expect([m.name, end.polls.some((p) => p.passed && p.poll.exclude === m.key)]).toEqual([
+      m.name,
+      true,
+    ]);
 
   // Someone who never saw any of it, given all of it in any order, comes in and sees the same.
   const by = shuffle(inside.filter((d) => d.app === "new")).slice(0, 2);
@@ -226,6 +264,18 @@ async function history(seed: number, kind: Kind): Promise<void> {
     await g.settle();
     expect(isIn(fresh)).toBe(true);
     expect(shape(fresh)).toBe(shape(by[0] as Device));
+  }
+
+  // Nor does someone who comes in knowing nothing of the exclusions undo one.
+  if (kind.tickets) {
+    const some = inside[0] as Device;
+    const out = settled(some);
+    const late = await g.add("late");
+    await give(g.d("m0"), late, (w) => w.slice(0, 1));
+    await idle(late);
+    await g.ticket(late);
+    await g.settle();
+    for (const key of out) expect(view(some).excluded.map((m) => m.key)).toContain(key);
   }
 
   // Whatever was written knowing of an exclusion stays closed to who was excluded.
@@ -291,6 +341,13 @@ const openText = (d: Device, wire: string) =>
 const KINDS: Record<string, Kind> = {
   "a new group": { apps: ["new"], rules: 2, vouches: 2, move: false },
   "a new group where one vouch is enough": { apps: ["new"], rules: 2, vouches: 1, move: false },
+  "a new group with tickets": {
+    apps: ["new"],
+    rules: 2,
+    vouches: 1,
+    move: false,
+    tickets: true,
+  },
   "an older group that moves": { apps: ["old", "new"], rules: 1, vouches: 1, move: true },
   "an older group with old and new devices": {
     apps: ["old", "new"],
