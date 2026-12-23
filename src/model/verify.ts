@@ -121,6 +121,14 @@ export function plan(
   }
 }
 
+/**
+ * What stored verdicts are about. An app stores a verdict on what it understands of an event: one
+ * that does not know a new field finds a good signature bad, or a bad one good. Raise this whenever
+ * the message a signature covers, or an event's meaning, changes: verdicts of another format are
+ * not read, and everything is checked again.
+ */
+export const VERDICT_FORMAT = 2;
+
 export class Verifier {
   private readonly verdicts = new Map<string, boolean>();
 

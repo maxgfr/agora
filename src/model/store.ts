@@ -11,8 +11,9 @@ export interface Store {
   saveProfile(blob: Uint8Array): Promise<void>;
   wires(group: string): Promise<string[]>;
   addWire(group: string, id: string, wire: string): Promise<void>;
-  verdicts(group: string): Promise<[string, boolean][]>;
-  setVerdict(group: string, id: string, ok: boolean): Promise<void>;
+  /** Verdicts written in `format` (./verify.ts); versions before the first `format` gave none. */
+  verdicts(group: string, format?: number): Promise<[string, boolean][]>;
+  setVerdict(group: string, id: string, ok: boolean, format?: number): Promise<void>;
   forget(group: string): Promise<void>;
   wipe(): Promise<void>;
 }
@@ -21,7 +22,7 @@ export class MemoryStore implements Store {
   profile: Uint8Array | null = null;
   readonly groups = new Map<
     string,
-    { wires: Map<string, string>; verdicts: Map<string, boolean> }
+    { wires: Map<string, string>; verdicts: Map<string, { ok: boolean; v?: number | undefined }> }
   >();
 
   private group(g: string) {
@@ -45,11 +46,13 @@ export class MemoryStore implements Store {
   async addWire(g: string, id: string, wire: string) {
     this.group(g).wires.set(id, wire);
   }
-  async verdicts(g: string) {
-    return [...this.group(g).verdicts];
+  async verdicts(g: string, format?: number) {
+    return [...this.group(g).verdicts]
+      .filter(([, r]) => format === undefined || r.v === format)
+      .map(([id, r]) => [id, r.ok] as [string, boolean]);
   }
-  async setVerdict(g: string, id: string, ok: boolean) {
-    this.group(g).verdicts.set(id, ok);
+  async setVerdict(g: string, id: string, ok: boolean, format?: number) {
+    this.group(g).verdicts.set(id, { ok, v: format });
   }
   async forget(g: string) {
     this.groups.delete(g);
@@ -220,17 +223,19 @@ export class IdbStore implements Store {
   async addWire(g: string, id: string, wire: string) {
     this.enqueue("wires", { g, id, wire });
   }
-  async verdicts(g: string) {
+  async verdicts(g: string, format?: number) {
     const rows = await this.run(
       "verdicts",
       "readonly",
       (tx) => req(tx.objectStore("verdicts").index("g").getAll(g)),
       "verdicts",
     );
-    return (rows as { id: string; ok: boolean }[]).map((r) => [r.id, r.ok] as [string, boolean]);
+    return (rows as { id: string; ok: boolean; v?: number }[])
+      .filter((r) => format === undefined || r.v === format)
+      .map((r) => [r.id, r.ok] as [string, boolean]);
   }
-  async setVerdict(g: string, id: string, ok: boolean) {
-    this.enqueue("verdicts", { g, id, ok });
+  async setVerdict(g: string, id: string, ok: boolean, format?: number) {
+    this.enqueue("verdicts", { g, id, ok, ...(format === undefined ? {} : { v: format }) });
   }
   async forget(g: string) {
     await this.flush();

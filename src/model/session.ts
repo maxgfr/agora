@@ -59,7 +59,7 @@ import { currentRing, fold, type GroupView } from "./group";
 import { vouchQuorum } from "./roster";
 import type { Store } from "./store";
 import { Swarm, wireId } from "./swarm";
-import { type RingCheck, Verifier } from "./verify";
+import { type RingCheck, VERDICT_FORMAT, Verifier } from "./verify";
 
 /** What the profile keeps about a group. */
 export interface GroupRecord {
@@ -184,7 +184,7 @@ export class GroupSession {
       record.memberName,
     );
     this.verifier = new Verifier(this.g.groupId, net.ringCheck, verdicts, (id, ok) => {
-      void this.store.setVerdict(record.id, id, ok);
+      void this.store.setVerdict(record.id, id, ok, VERDICT_FORMAT);
     });
     this.view.value = fold(this.g, record.genesisId, this.events, new Set(), this.me);
     for (const id of record.unsent ?? []) this.held.add(id);
@@ -195,7 +195,7 @@ export class GroupSession {
   async start(): Promise<void> {
     // Storage that fails or hangs must not keep the group offline: go on without it.
     try {
-      this.verifier.preload(await this.store.verdicts(this.record.id));
+      this.verifier.preload(await this.store.verdicts(this.record.id, VERDICT_FORMAT));
       for (const wire of await this.store.wires(this.record.id)) await this.ingest(wire, false);
     } catch {
       this.storageFailed.value = true;
@@ -963,7 +963,7 @@ export function foundGroup(opts: {
   organizer: boolean;
   memberName?: string;
   /** Tests: a group as older versions made them. */
-  rules?: 1 | 2;
+  rules?: 1 | 2 | undefined;
 }): { record: GroupRecord; genesis: Genesis } {
   const secret = randomBytes(32);
   const g = groupKeys(secret);
