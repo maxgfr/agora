@@ -1154,7 +1154,20 @@ export class GroupSession {
 
   /** Boxes the current key to `to`, saying whom it was made without, and the earlier ones. */
   private async grant(view: GroupView, to: readonly MemberView[]): Promise<void> {
-    if (!view.currentKey) return;
+    const { currentKey } = view;
+    if (!currentKey) {
+      // None to write with, but earlier ones to read with: nothing says these are for writing.
+      for (const m of to) {
+        const [last, ...rest] = (view.needsPast.get(m.key) ?? [])
+          .flatMap((kid) => view.keys.get(kid) ?? [])
+          .reverse();
+        if (!last) continue;
+        const past = new Map([[m.box, rest.reverse()]]);
+        for (const ev of createKeyEvents(this.g, this.me, last, [m], Date.now(), undefined, past))
+          await this.publish(ev);
+      }
+      return;
+    }
     const out =
       view.rules === 2
         ? [...new Set([...view.currentKeyOut, ...view.excluded.map((m) => m.key)])]
@@ -1165,7 +1178,6 @@ export class GroupSession {
       const keys = kids.flatMap((kid) => view.keys.get(kid) ?? []);
       if (keys.length) past.set(m.box, keys);
     }
-    const { currentKey } = view;
     for (const ev of createKeyEvents(this.g, this.me, currentKey, to, Date.now(), out, past))
       await this.publish(ev);
   }

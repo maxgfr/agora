@@ -227,7 +227,7 @@ member vouched for (`auto`): the first vouch lets the person in, the second witn
 members let in by someone who was alone, and two devices do so for whoever used an entry password.
 
 A member's device also gives earlier keys (`past`) to members nobody gave them to, under the first
-rules too: a motion is sealed with the key of its time, so someone who came in after two exclusions
+rules too, and even if there is no key to write with at the time: a motion is sealed with the key of its time, so someone who came in after two exclusions
 in a row would otherwise take the second person excluded for a member. Before that, a newcomer whose
 vouches name a motion they cannot read keeps collecting vouches, even once they think they are in,
 and asks again with those they get: someone excluded may have been the first to vouch.

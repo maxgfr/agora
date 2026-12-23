@@ -602,10 +602,11 @@ export function fold(
     const waits = (m: MemberView) => late.has(m.key) || (refused.has(m.key) && !covered.has(m.box));
     view.lateMembers = view.members.filter(waits);
     view.needsGrant = without.filter((m) => m.boxKey && !waits(m));
-    if (current)
+    // Even if there is none to write with: the keys of before a group moved, say.
+    if (current || (safe.length === 0 && !isOut))
       view.needsPast = past(
         view.members.filter((m) => !waits(m)),
-        current,
+        current ?? g.linkKey,
       );
     return view;
   }
