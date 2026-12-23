@@ -3,7 +3,7 @@
 Polls and collective actions for a group, end-to-end encrypted: **one real person, one vote,
 and nobody knows who voted what.** No account, no server of ours.
 
-**[Open agora in your browser](https://maxgfr.github.io/agora/)** ·
+**[Open agora in your browser](https://agora.maxgfr.fr/)** ·
 [Protocol](PROTOCOL.md) · [Security model](SECURITY.md)
 
 Most anonymous polls choose between two bad options: anyone can vote as many times as they like,

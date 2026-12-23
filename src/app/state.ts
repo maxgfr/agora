@@ -542,7 +542,7 @@ export async function wipeAll(): Promise<void> {
   for (const s of sessions.values()) s.close();
   sessions.clear();
   await Promise.race([store.wipe().catch(storageError), new Promise((r) => setTimeout(r, 3000))]);
-  // Only agora's own keys: every site of maxgfr.github.io shares this storage.
+  // Only agora's own keys: an origin can hold other sites, as maxgfr.github.io did.
   try {
     forgetOwnKeys(localStorage);
     forgetOwnKeys(sessionStorage);

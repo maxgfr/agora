@@ -37,7 +37,7 @@ test("saving reports whether the preferences were stored", () => {
   expect(saveSettings({ relayOnly: true })).toBe(true);
   expect(JSON.parse(storage.getItem("agora.settings.v1") ?? "{}").relayOnly).toBe(true);
 
-  // Another site of the shared origin filled the quota: the change applies, but says so.
+  // The origin's quota is full: the change applies, but says so.
   storage.full = true;
   expect(saveSettings({ relayOnly: false })).toBe(false);
   expect(settings.value.relayOnly).toBe(false);

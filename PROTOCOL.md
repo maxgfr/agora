@@ -40,7 +40,7 @@ A group is a 32-byte secret `S`. With `HKDF(S, info)` (HKDF-SHA-256, no salt):
 
 A key's id is `SHA-256("agora/v2/key-id" ‖ key)[0..8]`.
 
-The invitation is `https://…/agora/#g=<b64url(S)>.<b64url(genesisId)>`. The genesis id pins the
+The invitation is `https://agora.maxgfr.fr/#g=<b64url(S)>.<b64url(genesisId)>`. The genesis id pins the
 founding event: an event claiming to be another genesis is ignored.
 
 ## Sealed events

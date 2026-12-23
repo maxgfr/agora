@@ -53,8 +53,8 @@ export function saveSettings(next: Partial<Settings>): boolean {
     localStorage.setItem(KEY, JSON.stringify(settings.value));
     return true;
   } catch {
-    // Private mode, or the origin's storage is full (it is shared with every other site of
-    // maxgfr.github.io): preferences last for this tab only.
+    // Private mode, or the origin's storage is full (at the old address it was shared with every
+    // other site of maxgfr.github.io): preferences last for this tab only.
     return false;
   }
 }
@@ -72,10 +72,10 @@ export function badAddress(list: readonly string[], schemes: readonly string[]):
   return list.find((s) => !fits(s)) ?? null;
 }
 
-/** Every key of agora's own (`agora.…`); the other sites of the origin keep theirs. */
+/** Every key of agora's own (`agora.…`); other sites of the same origin keep theirs. */
 export const OWN_PREFIX = "agora.";
 
-/** Removes agora's keys from `storage`, and only those: the origin is shared with other sites. */
+/** Removes agora's keys from `storage`, and only those: an origin can hold other sites. */
 export function forgetOwnKeys(storage: Storage): void {
   const own: string[] = [];
   for (let i = 0; i < storage.length; i++) {

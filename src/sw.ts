@@ -5,8 +5,8 @@
  * shows "Update available" and only then asks it to take over, so nobody is
  * interrupted mid-vote.
  *
- * Integrity: Cache Storage belongs to the whole origin, and every
- * `maxgfr.github.io/*` site shares it, so any of them could rewrite agora's
+ * Integrity: Cache Storage belongs to the whole origin, and at the old address
+ * every `maxgfr.github.io/*` site shared it, so any of them could rewrite agora's
  * cached files. This worker's own script lives in its registration, out of
  * their reach, and it only serves a cached file whose SHA-256 matches the hash
  * built into it. Anything else is never served: the cache is dropped and the
@@ -60,6 +60,8 @@ const typeOf = (url: string): string => {
   if (url.endsWith("/")) return "text/html; charset=utf-8";
   return TYPES[new URL(url).pathname.split(".").pop() ?? ""] ?? "application/octet-stream";
 };
+/** Brings over the data of the old address: a page of its own, always from the network. */
+const MOVE = new URL("./move.html", sw.location.href).pathname;
 /** What an older version left behind. */
 const stale = (key: string) => key.startsWith("agora-") && key !== CACHE;
 
@@ -121,6 +123,7 @@ sw.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== sw.location.origin) return;
+  if (url.pathname === MOVE) return;
   e.respondWith(
     (async () => {
       // Opening a cache creates it: once a tampered one is dropped, stay on the network.

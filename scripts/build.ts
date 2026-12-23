@@ -1,6 +1,6 @@
 /**
  * Production build: Bun.build on the HTML entrypoint, hashed assets, relative
- * paths (the site lives under /agora/), CSP + security metas injected into the
+ * paths (the site works under any base), CSP + security metas injected into the
  * page, the signature-checking worker as its own hashed script, and a
  * generated service worker that precaches every hashed asset.
  *
@@ -109,7 +109,7 @@ export function auditHtml(html: string): void {
   for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
     const url = m[1] ?? "";
     if (/^(?:[a-z]+:)?\/\//i.test(url)) fail(`external URL in index.html: ${url}`);
-    if (url.startsWith("/")) fail(`absolute path in index.html (breaks the /agora/ base): ${url}`);
+    if (url.startsWith("/")) fail(`absolute path in index.html (breaks a base other than /): ${url}`);
   }
 }
 
@@ -158,7 +158,8 @@ export async function build(opts: BuildOptions = {}): Promise<BuildResult> {
   await writeFile(htmlPath, html);
 
   // 5. Service worker, versioned by the content hash of everything it caches.
-  const files = (await listFiles(outdir)).filter((f) => f !== "sw.js");
+  // move.html stands apart: the worker neither keeps nor answers it.
+  const files = (await listFiles(outdir)).filter((f) => f !== "sw.js" && f !== "move.html");
   const hash = createHash("sha256");
   for (const f of files) {
     hash.update(f);
@@ -192,7 +193,7 @@ export async function build(opts: BuildOptions = {}): Promise<BuildResult> {
   return {
     outdir,
     version,
-    files: [...files, "sw.js"],
+    files: [...files, "move.html", "sw.js"],
   };
 }
 

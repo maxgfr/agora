@@ -1,7 +1,7 @@
 /**
  * What people pass to each other by hand, as links, QR codes or text:
  *
- *   invitation  https://…/agora/#g=<secret>.<genesis id>  (the secret never reaches a server)
+ *   invitation  https://agora.maxgfr.fr/#g=<secret>.<genesis id>  (the secret never reaches a server)
  *               in an older group that changed its rules, also `.<rules event id>`: the list of
  *               members to start from; `.0` if the founder's was refused
  *   card        AC3.<group ‖ key ‖ box ‖ name>   a newcomer's keys, to be vouched for
