@@ -18,15 +18,18 @@ import {
   createTag,
   DOMAIN,
   type Genesis,
+  type KeyBox,
   type KeyEvent,
   MAX_KEY_BOXES,
   type MemberCard,
   type PassBatch,
+  type PastKeys,
   type Pledge,
   type Policy,
   type Poll,
   passMessage,
   passTag,
+  pastContext,
   pledgeTag,
   type RequestEvent,
   type RulesEvent,
@@ -398,8 +401,12 @@ export function createPledge(
   return ev;
 }
 
-/** Size in JSON of a recipient's box and of an excluded member's key, and of the rest at most. */
+/**
+ * Size in JSON of a recipient's box, of an earlier key given with it and of an excluded member's
+ * key, and of the rest at most.
+ */
 const BOX_JSON = 2435;
+const PAST_JSON = 62;
 const OUT_JSON = 46;
 const KEY_EVENT_JSON = 400;
 /** What fits in a 32 KiB padded event: common relays refuse the next size up (64 KiB of base64). */
@@ -408,7 +415,8 @@ const EVENT_ROOM = 32 * 1024 - 4;
 /**
  * Boxes `key` to each recipient's pqbox KEM key (a rekey, or a grant to newcomers), in as many
  * key events as it takes ({@link MAX_KEY_BOXES} recipients each, fewer when many are excluded).
- * `out` is whom the key is not for: everyone known to be excluded (second rules only).
+ * `out` is whom the key is not for: everyone known to be excluded (second rules only). `past` holds
+ * the earlier keys to give along, by card `box`.
  */
 export function createKeyEvents(
   g: GroupKeys,
@@ -417,28 +425,44 @@ export function createKeyEvents(
   recipients: readonly Recipient[],
   now = Date.now(),
   out?: readonly string[],
+  past?: ReadonlyMap<string, readonly Uint8Array[]>,
 ): KeyEvent[] {
   const kid = keyId(key);
-  const room = EVENT_ROOM - KEY_EVENT_JSON - (out?.length ?? 0) * OUT_JSON;
-  const each = Math.min(MAX_KEY_BOXES, Math.max(1, Math.floor(room / BOX_JSON)));
-  const ctx = boxContext(g.groupId, kid);
-  const boxes = recipients.map((r) => ({
-    to: r.box,
-    box: toB64u(boxSeal(fromB64u(r.boxKey), key, ctx)),
-  }));
+  const most = EVENT_ROOM - KEY_EVENT_JSON - (out?.length ?? 0) * OUT_JSON;
   const events: KeyEvent[] = [];
-  for (let i = 0; i < boxes.length; i += each) {
+  let boxes: KeyBox[] = [];
+  let given: PastKeys[] = [];
+  let room = most;
+  const flush = () => {
+    if (boxes.length === 0) return;
     const ev: KeyEvent = {
       t: "key",
       ts: now,
       by: me.card.key,
       kid,
-      boxes: boxes.slice(i, i + each),
+      boxes,
       ...(out ? { out: [...out].sort() } : {}),
+      ...(given.length ? { past: given } : {}),
       sig: "",
     };
     ev.sig = toB64u(schnorrSign(DOMAIN.key, me.sign.secret, signedMessage(g.groupId, ev)));
     events.push(ev);
+    boxes = [];
+    given = [];
+    room = most;
+  };
+  for (const r of recipients) {
+    const old = past?.get(r.box) ?? [];
+    const size = BOX_JSON + (old.length ? BOX_JSON + old.length * PAST_JSON : 0);
+    if (boxes.length === MAX_KEY_BOXES || size > room) flush();
+    room -= size;
+    const to = fromB64u(r.boxKey);
+    boxes.push({ to: r.box, box: toB64u(boxSeal(to, key, boxContext(g.groupId, kid))) });
+    if (old.length === 0) continue;
+    const kids = old.map(keyId);
+    const box = toB64u(boxSeal(to, concat(...old), pastContext(g.groupId, kids)));
+    given.push({ to: r.box, kids, box });
   }
+  flush();
   return events;
 }

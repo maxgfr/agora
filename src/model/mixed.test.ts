@@ -3,7 +3,7 @@
  * test/old) next to this one. And what an excluded founder can do with an older group.
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { excluded, Group, idle, names, titles } from "../../test/devices";
+import { excluded, Group, give, idle, names, titles } from "../../test/devices";
 import { createAgree, createKeyEvents, createRules } from "./author";
 import { inviteFragment, parseInvite } from "./codes";
 import { eventId } from "./events";
@@ -266,6 +266,67 @@ describe("a moved group", () => {
       expect(names(g.d(n))).toBe("ada,bob,carol,dan,eve");
       expect(g.d(n).s.doubt.value).toBe(true);
     }
+  });
+});
+
+describe("someone who comes in after two exclusions in a row", () => {
+  // The second motion is sealed with the key the first exclusion led to, which they do not have.
+  for (const kind of ["new", "older", "moved"] as const)
+    test(`sees the same people out, in ${kind === "moved" ? "a moved" : kind === "new" ? "a new" : "an older"} group`, async () => {
+      const names4 = ["bob", "carol", "dan", "eve"];
+      const g =
+        kind === "moved"
+          ? await moved(...names4)
+          : await found("ada", kind === "new" ? {} : { rules: 1 });
+      if (kind !== "moved") for (const n of names4) await g.join(n, ["ada"]);
+      await g.exclude("eve", ["ada", "bob", "carol"]);
+      await g.settle();
+      await g.write("ada", "after eve");
+      await g.exclude("dan", ["ada", "bob", "carol"]);
+      await g.settle();
+      await g.write("ada", "after dan");
+      const inv = g.d("ada").s.invitation();
+      await g.add("gay", "new", inv);
+      await g.sync();
+      for (const n of ["ada", "bob"]) await g.d(n).s.vouch(g.d("gay").s.me.card);
+      await g.settle();
+      const rest = ["ada", "bob", "carol", "gay"];
+      everyone(g, ...rest);
+      expect(excluded(g.d("gay"))).toBe("dan,eve");
+      await g.write("gay", "hello");
+      await g.settle();
+      for (const n of rest)
+        expect(
+          titles(g.d(n))
+            .filter((x) => x !== "before")
+            .sort(),
+        ).toEqual(["after dan", "after eve", "hello"]);
+      for (const n of ["dan", "eve"])
+        for (const x of ["after dan", "hello"]) expect(titles(g.d(n))).not.toContain(x);
+      expect(titles(g.d("eve"))).not.toContain("after eve");
+    });
+
+  test("comes in whoever vouched first, and even if only one member is left", async () => {
+    const g = await found("ada");
+    for (const n of ["bob", "carol", "dan"]) await g.join(n, ["ada"]);
+    await g.exclude("dan", ["ada", "bob", "carol"]);
+    await g.settle();
+    await g.exclude("carol", ["ada", "bob"]);
+    await g.settle();
+    // Carol and dan, who are out, are the first to vouch.
+    const gay = await g.add("gay");
+    await give(g.d("ada"), gay);
+    await give(g.d("carol"), gay);
+    await idle(gay);
+    await g
+      .d("carol")
+      .s.vouch(gay.s.me.card)
+      .catch(() => {});
+    await g.sync();
+    for (const n of ["ada", "bob"]) await g.d(n).s.vouch(gay.s.me.card);
+    await g.settle();
+    everyone(g, "ada", "bob", "gay");
+    expect(excluded(gay)).toBe("carol,dan");
   });
 });
 

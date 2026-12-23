@@ -118,8 +118,9 @@ All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url
 - `vote {poll, choice[], seq, sig: LSAG(vote)}`
 - `action {title, details, threshold, closes, ring[], nonce, sig: LSAG(create)}`
 - `pledge {action, on, seq, sig: LSAG(pledge)}`
-- `key {by, kid, boxes: [{to, box}] (1 to 12), out?, sig: schnorr}` — `out`:
-  sorted keys of everyone its author knew to be excluded; the second rules need it.
+- `key {by, kid, boxes: [{to, box}] (1 to 12), out?, past?: [{to, kids[], box}], sig: schnorr}` — `out`:
+  sorted keys of everyone its author knew to be excluded; the second rules need it. `past`: the keys
+  `kids` (at most 64), one after the other, boxed under `"agora/v2/past:" ‖ groupId ‖ kids`
 
 A card is `{key, box, name?}`: the ristretto key, the SHA-256 of the member's pqbox KEM public
 key, a pseudonym. The KEM public key itself (`boxKey`, a 1,671-byte `pqbox-max` key) is too large
@@ -223,8 +224,13 @@ admission needs.
 **What a device does.** A member's device adds `seen` to what it signs. It gives `of` to one
 newcomer at a time. Where `k = 1`, a second member's device vouches by itself for a newcomer a
 member vouched for (`auto`): the first vouch lets the person in, the second witnesses it. It does the same for
-members let in by someone who was alone, and two devices do so for whoever used an entry password. A newcomer's device ignores a vouch naming a motion it has
-never seen.
+members let in by someone who was alone, and two devices do so for whoever used an entry password.
+
+A member's device also gives earlier keys (`past`) to members nobody gave them to, under the first
+rules too: a motion is sealed with the key of its time, so someone who came in after two exclusions
+in a row would otherwise take the second person excluded for a member. Before that, a newcomer whose
+vouches name a motion they cannot read keeps collecting vouches, even once they think they are in,
+and asks again with those they get: someone excluded may have been the first to vouch.
 
 Under the first rules the current key is the one dated last after the last exclusion, which any version
 agrees on. If it was boxed to someone excluded all the same (by a device that had not heard of it yet, or

@@ -76,6 +76,10 @@
   was meant for is then refused: hand it over privately. It is only usable in its own group.
 - **The link is read access.** Anyone holding the invitation can read the group's admissions and,
   until the first exclusion, its content. Send it over a channel you trust.
+- **Someone let in later can read what was written before**, after an exclusion as before it: members'
+  devices give them the earlier keys, without which they could not see who else is out. Until they get
+  them (as soon as a member with an updated app is online) they may see someone expelled as a member, and
+  cannot write.
 - **No coercion resistance.** A member can prove how they voted by revealing their secret key
   (which lets anyone recompute their key image). A coercer standing next to someone can watch
   them vote.

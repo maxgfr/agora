@@ -25,8 +25,10 @@ import {
   DOMAIN,
   eventId,
   MAX_KEY_BOXES,
+  MAX_PAST,
   type Policy,
   type Poll,
+  parseEvent,
   signedMessage,
 } from "./events";
 import { currentRing, fold } from "./group";
@@ -438,6 +440,36 @@ test("a rekey for a large group is split into key events every member can read",
     expect(v.writeKey).toEqual(key);
     expect(v.needsGrant).toEqual([]);
   }
+}, 30_000);
+
+test("earlier keys go to whoever lacks them, in events of the usual size", async () => {
+  const c = await club(14);
+  const [a] = c.people as Me[];
+  const members = (await c.view()).members;
+  const old = Array.from({ length: MAX_PAST }, () => randomBytes(32));
+  const key = randomBytes(32);
+  const past = new Map(members.map((m) => [m.box, old]));
+  const out = Array.from({ length: 256 }, () => toB64u(randomBytes(32)));
+  const events = createKeyEvents(c.g, a as Me, key, members, 2 * HOUR, out, past);
+  for (const ev of events) {
+    expect(pad(utf8(JSON.stringify(ev))).length).toBeLessThanOrEqual(32768);
+    expect(parseEvent(JSON.parse(JSON.stringify(ev)))).not.toBeNull();
+    c.add(ev);
+  }
+  const valid = await new Verifier(c.g.groupId).run(c.events);
+  for (const p of c.people) {
+    const v = fold(c.g, c.genesisId, c.events, valid, p, 3 * HOUR);
+    for (const k of [key, ...old]) expect(v.keys.get(keyId(k))).toEqual(k);
+    expect(v.writeKey).toEqual(key);
+    expect(v.needsPast.size).toBe(0);
+  }
+  // Someone who came in since is due the current key, and those before it.
+  const z = newMe("z");
+  c.add(createAdmit(c.g, z, { vouches: [vouchFor(c.g, a as Me, z.card)] }, 3 * HOUR));
+  const v = await c.view(a, 4 * HOUR);
+  expect(v.needsGrant.map((m) => m.key)).toEqual([z.card.key]);
+  expect([...v.needsPast.keys()]).toEqual([z.card.key]);
+  expect(v.needsPast.get(z.card.key)?.length).toBe(MAX_PAST);
 }, 30_000);
 
 test("a key box tampered with does not open, and the member is still due the key", async () => {

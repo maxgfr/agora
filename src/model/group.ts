@@ -26,12 +26,14 @@ import {
   boxContext,
   type Genesis,
   type KeyEvent,
+  MAX_PAST,
   MAX_SEEN,
   type MemberCard,
   type PassBatch,
   type Pledge,
   type Policy,
   type Poll,
+  pastContext,
   pledgeTag,
   SKEW_MS,
   type Vote,
@@ -101,6 +103,8 @@ export interface GroupView {
   needsRekey: boolean;
   /** Members missing the current key (admitted after the last rekey). */
   needsGrant: MemberView[];
+  /** Earlier keys this device holds and nobody gave to a member yet: their ids, by member. */
+  needsPast: ReadonlyMap<string, readonly string[]>;
   /** Members an exclusion did not know of, without a key since: a member has to decide. */
   lateMembers: MemberView[];
   /** The membership rules in force. */
@@ -187,6 +191,7 @@ export function fold(
     mayRekey: false,
     needsRekey: false,
     needsGrant: [],
+    needsPast: new Map(),
     lateMembers: [],
     rules: 1,
     motions: [],
@@ -533,7 +538,42 @@ export function fold(
         view.writeKey = key;
       }
     }
+    for (const { ev } of keyEvents)
+      for (const p of ev.past ?? []) {
+        if (p.to !== myBox || p.kids.every((kid) => view.keys.has(kid))) continue;
+        const context = pastContext(g.groupId, p.kids);
+        const opened = boxOpen(me.box.secret, fromB64u(p.box), context);
+        if (opened?.length !== p.kids.length * 32) continue;
+        p.kids.forEach((kid, i) => {
+          const key = opened.slice(i * 32, i * 32 + 32);
+          if (keyId(key) === kid) view.keys.set(kid, key);
+        });
+      }
   }
+  /**
+   * Whoever has the current key gets the earlier ones: a motion to exclude is sealed with the key of
+   * its time, so without them two members would not see the same people out.
+   */
+  const past = (members: readonly MemberView[], current: Bytes) => {
+    const given = new Map<string, Set<string>>();
+    const give = (to: string, kid: string) =>
+      given.set(to, (given.get(to) ?? new Set<string>()).add(kid));
+    for (const { ev } of keyEvents) {
+      for (const b of ev.boxes) give(b.to, ev.kid);
+      for (const p of ev.past ?? []) for (const kid of p.kids) give(p.to, kid);
+    }
+    const known = keyEvents.flatMap(({ ev }) => [
+      ...(ev.past ?? []).flatMap((p) => p.kids),
+      ev.kid,
+    ]);
+    const kids = [...new Set(known)].filter((kid) => view.keys.has(kid) && kid !== keyId(current));
+    const out = new Map<string, string[]>();
+    for (const m of members) {
+      const lacks = kids.filter((kid) => !given.get(m.box)?.has(kid)).slice(-MAX_PAST);
+      if (m.boxKey && lacks.length) out.set(m.key, lacks);
+    }
+    return out;
+  };
   if (keyState) {
     const { safe, covered, refused, late } = keyState;
     const isOut = view.excluded.length > 0;
@@ -551,6 +591,11 @@ export function fold(
     const waits = (m: MemberView) => late.has(m.key) || (refused.has(m.key) && !covered.has(m.box));
     view.lateMembers = view.members.filter(waits);
     view.needsGrant = without.filter((m) => m.boxKey && !waits(m));
+    if (current)
+      view.needsPast = past(
+        view.members.filter((m) => !waits(m)),
+        current,
+      );
     return view;
   }
   // The group's current key: the newest key event made after the last exclusion.
@@ -575,6 +620,7 @@ export function fold(
     const covered = new Set<string>();
     for (const { ev } of after) if (ev.kid === kid) for (const b of ev.boxes) covered.add(b.to);
     view.needsGrant = view.members.filter((m) => !covered.has(m.box));
+    if (key) view.needsPast = past(view.members, key);
   }
   return view;
 }

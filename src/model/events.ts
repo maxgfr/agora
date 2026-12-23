@@ -42,6 +42,8 @@ export const SKEW_MS = 5 * 60_000;
 export const MAX_SEEN = 256;
 /** Excluded members a key event may name. */
 export const MAX_OUT = 1024;
+/** Earlier keys a member may be given at once. */
+export const MAX_PAST = 64;
 /** Under the second rules, one member's word is never enough once there are two. */
 export const MIN_VOUCHES = 2;
 
@@ -242,6 +244,15 @@ export interface KeyBox {
   box: string;
 }
 
+/** Keys the group wrote with before, for a member who was never given them. */
+export interface PastKeys {
+  /** The recipient's card `box`. */
+  to: string;
+  kids: string[];
+  /** A pqbox sealed box of those keys, one after the other. */
+  box: string;
+}
+
 export interface KeyEvent {
   t: "key";
   ts: number;
@@ -253,6 +264,11 @@ export interface KeyEvent {
    * not the date, tells a key made after an exclusion. Older versions do not write it.
    */
   out?: string[];
+  /**
+   * For someone who came in since: earlier keys, without which they could not read the motions
+   * that say who is excluded. Older versions neither write nor read it.
+   */
+  past?: PastKeys[];
   sig: string;
 }
 
@@ -389,6 +405,10 @@ export function boxContext(groupId: Uint8Array, kid: string): Bytes {
   return concat(utf8("agora/v1/box:"), groupId, utf8(kid));
 }
 
+export function pastContext(groupId: Uint8Array, kids: readonly string[]): Bytes {
+  return concat(utf8("agora/v2/past:"), groupId, utf8(kids.join()));
+}
+
 // ---------------------------------------------------------------------------
 // Parsing: everything from the network is untrusted.
 
@@ -419,6 +439,16 @@ function isCard(v: unknown): v is MemberCard {
 
 function isRing(v: unknown): v is string[] {
   return isKeys(v, MAX_MEMBERS) && v.length > 0;
+}
+
+const isKid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{16}$/.test(v);
+
+function isPast(v: unknown): v is PastKeys[] {
+  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_KEY_BOXES) return false;
+  return v.every((p) => {
+    if (!isObj(p) || !isKey(p.to) || !isBin(p.box) || !Array.isArray(p.kids)) return false;
+    return p.kids.length > 0 && p.kids.length <= MAX_PAST && p.kids.every(isKid);
+  });
 }
 
 /** Sorted, unique keys. */
@@ -525,11 +555,12 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
       if (!isText(e.action, 32, 32) || !isInt(e.seq) || typeof e.on !== "boolean") return null;
       return raw as unknown as Pledge;
     case "key":
-      if (!isKey(e.by) || !isText(e.kid, 16, 16) || !/^[0-9a-f]+$/.test(e.kid)) return null;
+      if (!isKey(e.by) || !isKid(e.kid)) return null;
       if (!Array.isArray(e.boxes) || e.boxes.length === 0 || e.boxes.length > MAX_KEY_BOXES)
         return null;
       if (!e.boxes.every((b) => isObj(b) && isKey(b.to) && isBin(b.box))) return null;
       if (e.out !== undefined && !isKeys(e.out, MAX_OUT)) return null;
+      if (e.past !== undefined && !isPast(e.past)) return null;
       return raw as unknown as KeyEvent;
     case "rules": {
       if (e.rules !== 2 || !isKey(e.by) || !isRing(e.members) || !isBin(e.sig, 64)) return null;

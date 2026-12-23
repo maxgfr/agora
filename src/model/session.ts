@@ -575,7 +575,17 @@ export class GroupSession {
 
   private collectVouches(valid: ReadonlySet<string>): void {
     const view = this.view.value;
-    if (!view || view.me || this.doubt.value) {
+    const known = (v: { seen?: string[] | undefined }) =>
+      !v.seen || v.seen.every((m) => view?.knownMotions.has(m));
+    // A motion we cannot read yet: it was sealed with a key members only have. We may take someone
+    // excluded for a member, so whatever their vouches gave us, we go on with the others'.
+    const blind =
+      view?.rules === 2 &&
+      [...this.events].some(
+        ([id, ev]) =>
+          ev.t === "vouch" && valid.has(id) && ev.for.key === this.me.card.key && !known(ev),
+      );
+    if (!view || (view.me && !blind) || this.doubt.value) {
       if (this.vouches.value.length) this.vouches.value = [];
       return;
     }
@@ -589,8 +599,7 @@ export class GroupSession {
       if (!members.has(ev.by)) continue;
       const v: Vouch = { by: ev.by, sig: ev.sig };
       if (view.rules === 2) {
-        // A motion we have never seen: whoever names it may be hiding it from us.
-        if (!ev.seen?.every((m) => view.knownMotions.has(m))) continue;
+        if (!ev.seen) continue;
         v.seen = ev.seen;
         if (ev.of) v.of = ev.of;
         if (ev.auto) v.auto = true;
@@ -604,10 +613,16 @@ export class GroupSession {
     // Enough vouches: join by ourselves.
     const need = this.vouchesNeeded();
     const small = view.rules === 2 && !!view.policy && need < vouchQuorum(view.policy);
-    const ready = small
-      ? list.filter((v) => v.of?.join() === roster).length >= need
-      : list.length >= need &&
-        list.filter((v) => !v.auto).length >= Math.min(need, view.policy?.vouches ?? 0);
+    // The members left may be fewer than we think: they say how many they are.
+    const all = (of: string) => list.filter((v) => v.of?.join() === of).length;
+    const whole =
+      blind && !!view.policy && list.some((v) => v.of && all(v.of.join()) >= v.of.length);
+    const ready = whole
+      ? true
+      : small
+        ? list.filter((v) => v.of?.join() === roster).length >= need
+        : list.length >= need &&
+          list.filter((v) => !v.auto).length >= Math.min(need, view.policy?.vouches ?? 0);
     if (need > 0 && ready && !this.record.pendingAdmit && !this.admitted(list))
       void this.admitWithVouches();
   }
@@ -1047,13 +1062,14 @@ export class GroupSession {
     if (
       !view.needsRekey &&
       view.needsGrant.length === 0 &&
+      view.needsPast.size === 0 &&
       this.toSecond(view).length === 0 &&
       !this.moveStep(view)
     )
       return;
     if (this.maintenance) return;
     // Someone is waiting when all there is to do is to witness a vouch or agree to a move.
-    const waited = !view.needsRekey && view.needsGrant.length === 0;
+    const waited = !view.needsRekey && view.needsGrant.length === 0 && view.needsPast.size === 0;
     const delay =
       this.net.maintenanceDelay?.() ??
       (waited ? 200 + Math.random() * 3000 : MIN_DELAY + Math.random() * 20_000);
@@ -1069,7 +1085,14 @@ export class GroupSession {
     if (!view?.me || this.closed) return;
     if (!view.mayRekey) return;
     if (view.needsRekey) await this.rekey(view);
-    else if (view.needsGrant.length > 0) await this.grant(view, view.needsGrant);
+    else {
+      const lacking = new Set([...view.needsGrant.map((m) => m.key), ...view.needsPast.keys()]);
+      if (lacking.size)
+        await this.grant(
+          view,
+          view.members.filter((m) => lacking.has(m.key)),
+        );
+    }
     const step = this.moveStep(this.refresh());
     if (step === "propose") await this.moveToSecondRules();
     else if (step) await this.publish(createAgree(this.g, this.me, step.agree));
@@ -1119,14 +1142,21 @@ export class GroupSession {
     return cards;
   }
 
-  /** Boxes the current key to `to`, saying whom it was made without. */
+  /** Boxes the current key to `to`, saying whom it was made without, and the earlier ones. */
   private async grant(view: GroupView, to: readonly MemberView[]): Promise<void> {
     if (!view.currentKey) return;
     const out =
       view.rules === 2
         ? [...new Set([...view.currentKeyOut, ...view.excluded.map((m) => m.key)])]
         : undefined;
-    for (const ev of createKeyEvents(this.g, this.me, view.currentKey, to, Date.now(), out))
+    const past = new Map<string, Uint8Array[]>();
+    for (const m of to) {
+      const kids = view.needsPast.get(m.key) ?? [];
+      const keys = kids.flatMap((kid) => view.keys.get(kid) ?? []);
+      if (keys.length) past.set(m.box, keys);
+    }
+    const { currentKey } = view;
+    for (const ev of createKeyEvents(this.g, this.me, currentKey, to, Date.now(), out, past))
       await this.publish(ev);
   }
 
