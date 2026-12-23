@@ -41,7 +41,9 @@
   members you are connected to only hear of them from there. A relay still sees the IP address an event came
   from, and a member who watches the relays can compare the moment a vote appears with who is online: with
   few people online, that says a lot. With relays turned off in the settings, votes go straight to
-  the members connected to you, who can tell they are yours.
+  the members connected to you, who can tell they are yours. With relays turned on but down, or refusing,
+  votes wait and the group's screen says so: the app does not fall back to peers by itself, or whoever can
+  cut you off from relays would see how you vote. You can choose to send them that way.
 - **Organizers are trusted in ticket mode.** An organizer can sign tickets for keys they control
   and create fake members. The members list shows how many came in with a ticket, and the
   organizer's desk counts tickets signed, so a group can compare with the people it knows.

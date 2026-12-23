@@ -125,6 +125,8 @@ export interface SessionHooks {
 }
 
 const MIN_DELAY = 1000;
+/** How often what no relay took yet is sent again. */
+const RETRY_MS = 60_000;
 /** While a group is small, how long a member waits for the person they let in to show up. */
 const PENDING_VOUCH_MS = 10 * 60_000;
 /** Events whose author must not show: relays get them first (see `publish`). */
@@ -169,6 +171,7 @@ export class GroupSession {
   private readonly held = new Set<string>();
   private readonly releases = new Set<ReturnType<typeof setTimeout>>();
   private relaysUp = 0;
+  private retry: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     public record: GroupRecord,
@@ -236,6 +239,7 @@ export class GroupSession {
         },
       );
       this.nostr.join(topic);
+      this.retry = setInterval(() => this.resend(), RETRY_MS);
     }
     this.swarm = new Swarm(
       this.g,
@@ -263,6 +267,7 @@ export class GroupSession {
     clearTimeout(this.admitTimer);
     clearTimeout(this.syncTimer);
     clearTimeout(this.deadlineTimer);
+    clearInterval(this.retry);
     for (const r of this.releases) clearTimeout(r);
     this.nostr?.close();
     this.swarm?.close();
@@ -599,12 +604,14 @@ export class GroupSession {
     // A peer that gets a vote straight from us knows whose it is, and the same connection carries
     // what we sign by name. So relays get it first (under a key used once), and peers from them;
     // ours are told only once a relay took it, after a while. Without relays (turned off in the
-    // settings), peers are the only way out.
+    // settings), peers are the only way out. With relays that are down or refuse, it waits: going
+    // to peers by ourselves would let whoever can cut us off from relays see whose votes these are.
+    // The member is told, and can choose to (see `sendToPeers`).
     const hide = ANONYMOUS.has(ev.t) && this.nostr !== null;
     if (hide) {
       this.held.add(id);
       this.updateRecord({ unsent: [...(this.record.unsent ?? []), id] });
-      this.waiting.value = this.record.unsent?.length ?? 0;
+      this.count();
     }
     await this.ingest(wire, false);
     // Out first, then kept: neither the network nor the storage waits on the other.
@@ -634,12 +641,19 @@ export class GroupSession {
     if (!this.record.unsent?.includes(id)) return;
     const rest = this.record.unsent.filter((x) => x !== id);
     this.updateRecord({ unsent: rest.length ? rest : undefined });
-    this.waiting.value = rest.length;
+    this.count();
   }
 
+  /** What neither a relay nor a peer has. */
+  private count(): void {
+    this.waiting.value = (this.record.unsent ?? []).filter((id) => this.held.has(id)).length;
+  }
+
+  /** Peers may have it from now on (`tell`: they are told). No relay may have it yet. */
   private release(id: string, tell: boolean): void {
-    this.sent(id);
-    if (!this.held.delete(id) || !tell || this.closed) return;
+    if (!this.held.delete(id)) return;
+    this.count();
+    if (!tell || this.closed) return;
     const wire = this.wires.get(id);
     if (wire) this.swarm?.broadcast(wire);
   }
@@ -650,6 +664,14 @@ export class GroupSession {
       const wire = this.wires.get(id);
       if (wire) this.nostr?.send(this.g.topic, wire);
     }
+  }
+
+  /**
+   * The member would rather have their waiting votes out than unseen: the members connected to them
+   * get them, and can tell whose they are. They still go to a relay as soon as one takes them.
+   */
+  sendToPeers(): void {
+    for (const id of [...this.held]) this.release(id, true);
   }
 
   private persist(id: string, wire: string): void {

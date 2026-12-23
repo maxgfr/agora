@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { type GroupTab, go, groups, leaveGroup, session, sessionsVersion } from "../../app/state";
 import type { GroupSession } from "../../model/session";
 import { Link } from "../components/Link";
+import { useAction } from "../components/useAction";
 import { Actions } from "../group/Actions";
 import { Admission } from "../group/Admission";
 import { Members } from "../group/Members";
@@ -19,7 +20,6 @@ function Status(props: { s: GroupSession }): JSX.Element {
   const relays = props.s.relays.value;
   const peers = props.s.peers.value;
   const verifying = props.s.verifying.value;
-  const waiting = props.s.waiting.value;
   const online = relays?.state === "online";
   return (
     <p class="status-line" data-testid="status">
@@ -27,8 +27,51 @@ function Status(props: { s: GroupSession }): JSX.Element {
       <span>{online ? t("relaysOnline") : t("relaysOffline")}</span>
       {peers > 0 && <span>· {t("peers", { n: peers })}</span>}
       {verifying && <span>· {t("verifying", verifying)}</span>}
-      {waiting > 0 && !online && <span>· {t("waitingRelay", { n: waiting })}</span>}
     </p>
+  );
+}
+
+/**
+ * Votes no relay took: say so, and leave the choice. Members connected to us could carry them, but
+ * would know whose they are, so it never happens by itself.
+ */
+function Waiting(props: { s: GroupSession }): JSX.Element | null {
+  const { s } = props;
+  const waiting = s.waiting.value;
+  const peers = s.peers.value;
+  const { busy, error, run } = useAction();
+  const [long, setLong] = useState(false);
+  // A relay that is up answers at once: only show what it did not take.
+  useEffect(() => {
+    setLong(false);
+    if (waiting === 0) return;
+    const timer = setTimeout(() => setLong(true), 5000);
+    return () => clearTimeout(timer);
+  }, [waiting === 0]);
+  if (waiting === 0 || !long) return null;
+  return (
+    <div class="notice stack-tight" role="status" data-testid="waiting-relay">
+      <p>
+        <strong>{t("waitingRelay", { n: waiting })}</strong>
+      </p>
+      <p class="small">{t("waitingRelayHint")}</p>
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      {peers > 0 && (
+        <button
+          type="button"
+          class="btn btn-small"
+          disabled={busy}
+          data-testid="send-to-peers"
+          onClick={() => void run(async () => s.sendToPeers())}
+        >
+          {t("sendToPeers", { n: peers })}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -85,6 +128,7 @@ export function GroupScreen(props: { id: string; tab: GroupTab; item?: string })
         {genesis?.about && <p class="lead">{genesis.about}</p>}
         <Status s={s} />
       </div>
+      <Waiting s={s} />
       {view?.me && s.requests.value.length > 0 && tab !== "members" && (
         <Link to={{ name: "group", id: props.id, tab: "members" }} class="notice notice-link">
           {t("requestsCount", { n: s.requests.value.length })} →

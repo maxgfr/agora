@@ -53,8 +53,10 @@ const fr = {
   tabPolls: "Sondages",
   tabActions: "Actions",
   tabMembers: "Membres",
-  waitingRelay:
-    "{n} envoi(s) anonyme(s) en attente d'un relais (jamais directement à un membre : il saurait de qui ils viennent)",
+  waitingRelay: "{n} envoi(s) anonyme(s) pas encore parti(s) : aucun relais ne les a pris",
+  waitingRelayHint:
+    "L'application réessaie toute seule. Elle ne les donne pas d'elle-même aux membres connectés à vous : ils sauraient que ces votes ou ces engagements viennent de vous.",
+  sendToPeers: "Les envoyer quand même aux {n} membre(s) connecté(s)",
   relaysOnline: "Relais connectés",
   relaysOffline: "Relais hors ligne",
   peers: "{n} pair(s) en direct",
@@ -351,8 +353,10 @@ const en: Dict = {
   tabPolls: "Polls",
   tabActions: "Actions",
   tabMembers: "Members",
-  waitingRelay:
-    "{n} anonymous event(s) waiting for a relay (never sent straight to a member, who would know whose they are)",
+  waitingRelay: "{n} anonymous event(s) not out yet: no relay took them",
+  waitingRelayHint:
+    "The app keeps trying. It does not hand them by itself to the members connected to you: they would know these votes or pledges are yours.",
+  sendToPeers: "Send them anyway to the {n} connected member(s)",
   relaysOnline: "Relays connected",
   relaysOffline: "Relays offline",
   peers: "{n} live peer(s)",

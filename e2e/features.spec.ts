@@ -313,3 +313,32 @@ test("with no relay at all, members sync peer to peer", async ({ browser }) => {
   await expect(ada.page.getByTestId("polls")).toContainText("Peer to peer?", { timeout: 20_000 });
   await close(ada, bob);
 });
+
+test("with every relay down, a vote waits until its author sends it to peers", async ({
+  browser,
+}) => {
+  const down = { relays: ["ws://localhost:9/relay"], nostr: true, torrent: true };
+  const ada = await person(browser, "Ada", down);
+  const bob = await person(browser, "Bob", down);
+  await open(ada);
+  const fragment = await found(ada, "Cut off");
+  await open(bob, fragment);
+  await bob.page.getByTestId("join-name").fill("Bob");
+  await bob.page.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(bob.page.getByTestId("group-name")).toHaveText("Cut off", { timeout: 45_000 });
+  const card = await text(bob, "my-card");
+  await ada.page.getByText("Paste their code", { exact: true }).click();
+  await ada.page.getByTestId("card-input").fill(card);
+  await ada.page.getByRole("button", { name: "Check the card" }).click();
+  await ada.page.getByTestId("confirm-vouch").click();
+  await admitted(bob);
+  await newPoll(bob, "Heard?", ["yes", "no"]);
+  await tab(ada, "Polls");
+  // Said on the spot, not sent: a member would know whose it is.
+  await expect(bob.page.getByTestId("waiting-relay")).toContainText("no relay took them");
+  await expect(ada.page.getByText("Heard?")).toHaveCount(0);
+  await bob.page.getByTestId("send-to-peers").click();
+  await expect(ada.page.getByTestId("polls")).toContainText("Heard?", { timeout: 20_000 });
+  await expect(bob.page.getByTestId("waiting-relay")).toHaveCount(0);
+  await close(ada, bob);
+});

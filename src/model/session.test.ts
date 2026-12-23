@@ -602,3 +602,45 @@ test("a vote reaches relays before any peer, and waits for one", async () => {
   await until(() => c.s.view.value?.polls[0]?.voters === 1);
   for (const d of [again, b, c]) d.s.close();
 }, 40_000);
+
+test("with every relay down, votes wait until the member says to send them to peers", async () => {
+  const bus = new MemoryBus();
+  const both: Partial<NetOptions> = { factory: bus.factory(), rtc: FakePC };
+  const { record, genesis } = foundGroup({
+    name: "Down",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "a",
+  });
+  const cfg = (relays: string[]): SignalConfig => ({
+    nostr: { enabled: relays.length > 0, relays },
+    torrent: { enabled: false, trackers: [] },
+  });
+  const a = device(record, { ...both, signal: cfg(["ws://localhost:1/relay"]) });
+  await a.s.start();
+  await a.s.publish(genesis);
+  const inv = {
+    secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+    genesisId: record.genesisId,
+  };
+  const b = device(joinRecord(inv, "b"), { ...both, signal: cfg([]) });
+  await b.s.start();
+  await until(() => a.s.peers.value === 1 && !!b.s.view.value?.genesis, 10_000);
+  const poll = await a.s.createPoll({
+    q: "Heard?",
+    options: ["x", "y"],
+    multi: false,
+    closes: Date.now() + 60_000,
+  });
+  await a.s.vote(poll, [0]);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(a.s.waiting.value).toBe(2);
+  expect(b.s.view.value?.polls).toEqual([]);
+  a.s.sendToPeers();
+  await until(() => b.s.view.value?.polls[0]?.voters === 1);
+  expect(a.s.waiting.value).toBe(0);
+  // Still due to a relay, for the members who are not there.
+  expect(a.s.record.unsent).toHaveLength(2);
+  for (const d of [a, b]) d.s.close();
+}, 20_000);
