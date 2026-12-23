@@ -58,7 +58,7 @@ import {
   signedMessage,
   type Vouch,
 } from "./events";
-import { currentRing, fold, type GroupView } from "./group";
+import { currentRing, fold, type GroupView, type MemberView } from "./group";
 import { type Choice, chooseMove, follows, type Move, readMoves } from "./move";
 import { vouchQuorum } from "./roster";
 import type { Store } from "./store";
@@ -709,6 +709,7 @@ export class GroupSession {
   // Events out
 
   async publish(ev: AgoraEvent): Promise<string> {
+    if (!CONTROL.has(ev.t)) await this.ensureKey();
     const view = this.view.value;
     const key = CONTROL.has(ev.t) || !view ? this.g.linkKey : view.writeKey;
     const wire = toB64u(seal(key, this.g.groupId, utf8(JSON.stringify(ev))));
@@ -787,6 +788,31 @@ export class GroupSession {
    */
   sendToPeers(): void {
     for (const id of [...this.held]) this.release(id, true);
+  }
+
+  /**
+   * Never writes with a key an excluded member may hold: after an exclusion, makes another first
+   * rather than wait for someone else's device to.
+   */
+  private async ensureKey(): Promise<void> {
+    let view = this.refresh();
+    if (view.writable) return;
+    // Someone made a key that we were not given: ours could go to people they know to be excluded.
+    if (view.mayRekey && view.needsRekey) {
+      await this.rekey(view);
+      view = this.refresh();
+    }
+    if (!view.writable) throw new Error("a member has to give you the group's key first");
+  }
+
+  private async rekey(view: GroupView): Promise<void> {
+    const late = new Set(view.lateMembers.map((m) => m.key));
+    const to = view.members.filter(
+      (m) => m.boxKey && (!late.has(m.key) || m.key === this.me.card.key),
+    );
+    const out = view.rules === 2 ? view.excluded.map((m) => m.key) : undefined;
+    for (const ev of createKeyEvents(this.g, this.me, randomBytes(32), to, Date.now(), out))
+      await this.publish(ev);
   }
 
   /** Folds again: a motion may have closed since. */
@@ -1017,7 +1043,7 @@ export class GroupSession {
     const view = this.view.value;
     if (!view?.me || this.closed || this.net.offline) return;
     // A member nobody confirmed since an exclusion leaves it to the others.
-    if (view.lateMembers.some((m) => m.key === this.me.card.key)) return;
+    if (!view.mayRekey) return;
     if (
       !view.needsRekey &&
       view.needsGrant.length === 0 &&
@@ -1041,15 +1067,9 @@ export class GroupSession {
   async maintain(): Promise<void> {
     const view = this.view.value;
     if (!view?.me || this.closed) return;
-    if (view.lateMembers.some((m) => m.key === this.me.card.key)) return;
-    const late = new Set(view.lateMembers.map((m) => m.key));
-    const known = view.members.filter((m) => !late.has(m.key) && m.boxKey);
-    const events = view.needsRekey
-      ? createKeyEvents(this.g, this.me, randomBytes(32), known)
-      : view.needsGrant.length > 0 && view.currentKey
-        ? createKeyEvents(this.g, this.me, view.currentKey, view.needsGrant)
-        : [];
-    for (const ev of events) await this.publish(ev);
+    if (!view.mayRekey) return;
+    if (view.needsRekey) await this.rekey(view);
+    else if (view.needsGrant.length > 0) await this.grant(view, view.needsGrant);
     const step = this.moveStep(this.refresh());
     if (step === "propose") await this.moveToSecondRules();
     else if (step) await this.publish(createAgree(this.g, this.me, step.agree));
@@ -1099,12 +1119,22 @@ export class GroupSession {
     return cards;
   }
 
+  /** Boxes the current key to `to`, saying whom it was made without. */
+  private async grant(view: GroupView, to: readonly MemberView[]): Promise<void> {
+    if (!view.currentKey) return;
+    const out =
+      view.rules === 2
+        ? [...new Set([...view.currentKeyOut, ...view.excluded.map((m) => m.key)])]
+        : undefined;
+    for (const ev of createKeyEvents(this.g, this.me, view.currentKey, to, Date.now(), out))
+      await this.publish(ev);
+  }
+
   /** Gives the group's key to a member an exclusion did not know of. */
   async giveKey(memberKey: string): Promise<void> {
     const view = this.requireMember();
     const m = view.lateMembers.find((x) => x.key === memberKey);
-    if (!m || !view.currentKey) return;
-    for (const ev of createKeyEvents(this.g, this.me, view.currentKey, [m])) await this.publish(ev);
+    if (m) await this.grant(view, [m]);
   }
 }
 

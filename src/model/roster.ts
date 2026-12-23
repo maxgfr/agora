@@ -78,8 +78,11 @@ export interface Roster {
   /** Excluded keys, with the moment the first motion that passed closed. */
   excluded: Map<string, number>;
   verdicts: Map<string, Verdict>;
-  /** Members a motion that passed did not know: they get no group key without someone's say. */
-  late: Set<string>;
+  /**
+   * Members a motion that passed did not know, with whom it excluded: they get no group key
+   * without someone's say.
+   */
+  late: Map<string, string[]>;
   /** Everyone whose admission would hold had no motion passed. */
   ever: Map<string, Standing>;
 }
@@ -350,14 +353,15 @@ export function buildRoster(input: RosterInput): Roster {
   const excluded = new Map<string, number>();
   for (const m of passed)
     excluded.set(m.target, Math.min(excluded.get(m.target) ?? m.poll.closes, m.poll.closes));
-  const late = new Set<string>();
+  const late = new Map<string, string[]>();
   for (const [key, s] of standings) {
     if (excluded.has(key) || s.via === "root") continue;
     // Unless a later one that passed knew them.
     const missed = passed.filter((m) => !inRing(m, key) && !s.seen.has(m.id));
     const settled = (m: Motion) =>
       passed.some((x) => x.poll.closes > m.poll.closes && inRing(x, key));
-    if (!missed.every(settled)) late.add(key);
+    const waits = missed.filter((m) => !settled(m)).map((m) => m.target);
+    if (waits.length) late.set(key, [...new Set(waits)].sort());
   }
   return {
     standings,

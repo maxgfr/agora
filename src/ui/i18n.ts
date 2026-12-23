@@ -59,6 +59,8 @@ const fr = {
   sendToPeers: "Les envoyer quand même aux {n} membre(s) connecté(s)",
   moveDoubt:
     "Cet appareil ne peut pas dire quelle liste de membres est la bonne : plusieurs circulent, ou le groupe a changé de règles sans lui. Demandez un lien d'invitation récent à un membre que vous connaissez, et ouvrez-le ici.",
+  noKeyYet:
+    "Vous pourrez voter et proposer quand un membre vous aura donné la clé du groupe (onglet Membres, « À confirmer »).",
   relaysOnline: "Relais connectés",
   relaysOffline: "Relais hors ligne",
   peers: "{n} pair(s) en direct",
@@ -171,7 +173,7 @@ const fr = {
   you: "vous",
   lateTitle: "À confirmer",
   lateHint:
-    "Ces personnes sont membres, mais la dernière exclusion ne les connaissait pas : elles ont pu entrer en même temps, ou quelqu'un a pu antidater leur entrée. Elles ne reçoivent pas la clé du groupe tant qu'un membre ne la leur donne pas.",
+    "Ces personnes sont membres, mais la clé du groupe ne leur est pas envoyée toute seule : la dernière exclusion ne les connaissait pas (elles ont pu entrer en même temps, ou quelqu'un a pu antidater leur entrée), ou leur application a transmis une clé à une personne exclue. Demandez-leur de mettre l'application à jour avant de la leur donner.",
   giveKey: "Donner la clé à {name}",
   oldRulesTitle: "Règles de vote à mettre à jour",
   oldRulesFounder:
@@ -363,6 +365,8 @@ const en: Dict = {
   sendToPeers: "Send them anyway to the {n} connected member(s)",
   moveDoubt:
     "This device cannot tell which list of members is right: several are going around, or the group changed its rules without it. Ask a member you know for a fresh invitation link, and open it here.",
+  noKeyYet:
+    'You can vote and propose once a member gives you the group\'s key (Members tab, "To confirm").',
   relaysOnline: "Relays connected",
   relaysOffline: "Relays offline",
   peers: "{n} live peer(s)",
@@ -469,7 +473,7 @@ const en: Dict = {
   you: "you",
   lateTitle: "To confirm",
   lateHint:
-    "These people are members, but the last exclusion did not know of them: they may have come in at the same time, or someone may have backdated their entry. They do not get the group's key until a member gives it to them.",
+    "These people are members, but the group's key does not go to them by itself: the last exclusion did not know of them (they may have come in at the same time, or someone may have backdated their entry), or their app passed a key on to someone excluded. Ask them to update the app before giving it to them.",
   giveKey: "Give the key to {name}",
   oldRulesTitle: "Voting rules to update",
   oldRulesFounder:

@@ -12,7 +12,8 @@
  *
  * Those are the first membership rules, kept as they were for groups made with
  * them. Groups made since, and groups moved by their founder with everyone's
- * device agreeing (./move.ts), use the second rules: see ./roster.ts.
+ * device agreeing (./move.ts), use the second rules: see ./roster.ts for who
+ * is in, ./keys.ts for the keys.
  */
 import { keyImage } from "../crypto/ristretto";
 import { boxOpen, type GroupKeys, keyId } from "../crypto/seal";
@@ -36,6 +37,7 @@ import {
   type Vote,
   voteTag,
 } from "./events";
+import { type KeyState, readKeys } from "./keys";
 import { buildRoster, type Motion, type Verdict, votesNeeded } from "./roster";
 
 export interface MemberView extends MemberCard {
@@ -88,8 +90,12 @@ export interface GroupView {
   actions: ActionView[];
   /** Every key this device can read with, by key id (the link key included). */
   keys: Map<string, Bytes>;
-  /** The key new content is sealed with. */
+  /** The key new content is sealed with, if `writable`. */
   writeKey: Bytes;
+  /** False if someone excluded may hold `writeKey`: another key is needed before writing. */
+  writable: boolean;
+  /** Whether this member's key would count (not while an exclusion did not know of them). */
+  mayRekey: boolean;
   me?: MemberView;
   /** An exclusion took effect and no new key followed it. */
   needsRekey: boolean;
@@ -107,6 +113,8 @@ export interface GroupView {
   knownMotions: ReadonlySet<string>;
   /** The current key, when it is not the link key. */
   currentKey?: Bytes;
+  /** Second rules: whom that key was made without. */
+  currentKeyOut: string[];
   /** Entry password batches from the group's organizers. */
   passBatches: PassBatchView[];
 }
@@ -173,12 +181,15 @@ export function fold(
     actions: [],
     keys: new Map([[linkKid, g.linkKey]]),
     writeKey: g.linkKey,
+    writable: true,
+    mayRekey: false,
     needsRekey: false,
     needsGrant: [],
     lateMembers: [],
     rules: 1,
     motions: [],
     knownMotions: new Set(),
+    currentKeyOut: [],
     passBatches: [],
   };
   const genesis = events.get(genesisId);
@@ -273,8 +284,8 @@ export function fold(
   const validActions: { id: string; action: Action; rosterSize: number }[] = [];
   const keyEvents: { id: string; ev: KeyEvent }[] = [];
   const verdicts = new Map<string, Verdict>();
-  /** Members an exclusion did not know of, whom nobody gave a key since. */
-  const late = new Set<string>();
+  /** The state of the keys, under the second rules. */
+  let keyState: KeyState | undefined;
 
   const replaySecond = () => {
     const from = move;
@@ -354,7 +365,6 @@ export function fold(
     }
     for (const at of [...r.excluded.values(), ...(from?.excluded ?? []).map((x) => x.at)])
       lastExclusion = Math.max(lastExclusion, at);
-    for (const k of r.late) late.add(k);
     for (const [id, v] of r.verdicts) verdicts.set(id, v);
     for (const [, a] of admits) {
       const pb = a.pass ? batches.get(a.pass.batch) : undefined;
@@ -384,20 +394,22 @@ export function fold(
           if (m.admittedAt <= ev.ts + SKEW_MS && isMember(m.key, ev.ts)) rosterSize++;
         if (ev.t === "poll") validPolls.push({ id, poll: ev, rosterSize });
         else validActions.push({ id, action: ev, rosterSize });
-      } else if (ev.t === "key" && isMember(ev.by, ev.ts)) keyEvents.push({ id, ev });
+        // Whoever is or was a member may have boxed us a key to read with.
+      } else if (ev.t === "key" && (roster.has(ev.by) || r.ever.has(ev.by)))
+        keyEvents.push({ id, ev });
     }
-    // A late member's own keys count only once somebody gave them the group's: otherwise they
-    // could have everyone write with a key of theirs.
-    keyEvents.sort((a, b) => a.ev.ts - b.ev.ts || (a.id < b.id ? -1 : 1));
-    const given = new Set<string>();
-    const counted = keyEvents.filter(({ ev }) => {
-      const by = roster.get(ev.by) as MemberView;
-      if (late.has(ev.by) && !given.has(by.box)) return false;
-      if (ev.ts > lastExclusion) for (const b of ev.boxes) given.add(b.to);
-      return true;
+    const boxes = (out: boolean) =>
+      new Map(
+        [...roster.values()]
+          .filter((m) => (m.excludedAt !== undefined) === out)
+          .map((m) => [m.key, m.box]),
+      );
+    keyState = readKeys({
+      events: keyEvents,
+      members: boxes(false),
+      out: boxes(true),
+      missed: r.late,
     });
-    keyEvents.splice(0, keyEvents.length, ...counted);
-    for (const key of late) if (given.has((roster.get(key) as MemberView).box)) late.delete(key);
   };
 
   if (view.rules === 2) replaySecond();
@@ -520,21 +532,29 @@ export function fold(
       }
     }
   }
-  view.lateMembers = view.members.filter((m) => late.has(m.key));
+  if (keyState) {
+    const { safe, covered, refused, late } = keyState;
+    const isOut = view.excluded.length > 0;
+    const held = safe.find((kid) => view.keys.has(kid));
+    if (held !== undefined) view.writeKey = view.keys.get(held) as Bytes;
+    else if (!isOut) view.writeKey = g.linkKey;
+    view.writable = held !== undefined || !isOut;
+    view.mayRekey = !!view.me && !late.has(view.me.key);
+    view.needsRekey = isOut && safe.length === 0;
+    const current = safe[0] === undefined ? undefined : view.keys.get(safe[0]);
+    if (current) view.currentKey = current;
+    view.currentKeyOut = [...refused];
+    const without = safe.length ? view.members.filter((m) => !covered.has(m.box)) : [];
+    // Whom the key was made without: excluded, as far as its author knew.
+    const waits = (m: MemberView) => late.has(m.key) || (refused.has(m.key) && !covered.has(m.box));
+    view.lateMembers = view.members.filter(waits);
+    view.needsGrant = without.filter((m) => m.boxKey && !waits(m));
+    return view;
+  }
   // The group's current key: the newest key event made after the last exclusion.
   const after = keyEvents.filter((k) => k.ev.ts > lastExclusion);
-  // Boxed, by someone who did not know of an exclusion yet, to a person who is out: no good.
-  if (view.rules === 2) {
-    const out = new Set<string>();
-    for (const m of roster.values()) if (m.excludedAt !== undefined) out.add(m.box);
-    const makers = new Map<string, string>();
-    for (const { ev } of keyEvents) if (!makers.has(ev.kid)) makers.set(ev.kid, ev.by);
-    const spoiled = new Set<string>();
-    for (const { ev } of keyEvents)
-      if (makers.get(ev.kid) === ev.by && ev.boxes.some((b) => out.has(b.to))) spoiled.add(ev.kid);
-    for (let i = after.length - 1; i >= 0; i--)
-      if (spoiled.has((after[i] as (typeof after)[number]).ev.kid)) after.splice(i, 1);
-  }
+  view.mayRekey = !!view.me;
+  view.writable = lastExclusion < 0 || after.some((k) => view.keys.has(k.ev.kid));
   const latest = after[after.length - 1];
   if (lastExclusion >= 0 && !latest) view.needsRekey = true;
   if (latest) {
@@ -543,8 +563,7 @@ export function fold(
     if (key) view.currentKey = key;
     const covered = new Set<string>();
     for (const { ev } of after) if (ev.kid === kid) for (const b of ev.boxes) covered.add(b.to);
-    const without = view.members.filter((m) => !covered.has(m.box) && m.boxKey);
-    view.needsGrant = without.filter((m) => !late.has(m.key));
+    view.needsGrant = view.members.filter((m) => !covered.has(m.box));
   }
   return view;
 }

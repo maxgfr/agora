@@ -398,9 +398,17 @@ export function createPledge(
   return ev;
 }
 
+/** Size in JSON of a recipient's box and of an excluded member's key, and of the rest at most. */
+const BOX_JSON = 2435;
+const OUT_JSON = 46;
+const KEY_EVENT_JSON = 400;
+/** What fits in a 32 KiB padded event: common relays refuse the next size up (64 KiB of base64). */
+const EVENT_ROOM = 32 * 1024 - 4;
+
 /**
  * Boxes `key` to each recipient's pqbox KEM key (a rekey, or a grant to newcomers), in as many
- * key events as it takes ({@link MAX_KEY_BOXES} recipients each).
+ * key events as it takes ({@link MAX_KEY_BOXES} recipients each, fewer when many are excluded).
+ * `out` is whom the key is not for: everyone known to be excluded (second rules only).
  */
 export function createKeyEvents(
   g: GroupKeys,
@@ -408,21 +416,25 @@ export function createKeyEvents(
   key: Uint8Array,
   recipients: readonly Recipient[],
   now = Date.now(),
+  out?: readonly string[],
 ): KeyEvent[] {
   const kid = keyId(key);
+  const room = EVENT_ROOM - KEY_EVENT_JSON - (out?.length ?? 0) * OUT_JSON;
+  const each = Math.min(MAX_KEY_BOXES, Math.max(1, Math.floor(room / BOX_JSON)));
   const ctx = boxContext(g.groupId, kid);
   const boxes = recipients.map((r) => ({
     to: r.box,
     box: toB64u(boxSeal(fromB64u(r.boxKey), key, ctx)),
   }));
   const events: KeyEvent[] = [];
-  for (let i = 0; i < boxes.length; i += MAX_KEY_BOXES) {
+  for (let i = 0; i < boxes.length; i += each) {
     const ev: KeyEvent = {
       t: "key",
       ts: now,
       by: me.card.key,
       kid,
-      boxes: boxes.slice(i, i + MAX_KEY_BOXES),
+      boxes: boxes.slice(i, i + each),
+      ...(out ? { out: [...out].sort() } : {}),
       sig: "",
     };
     ev.sig = toB64u(schnorrSign(DOMAIN.key, me.sign.secret, signedMessage(g.groupId, ev)));

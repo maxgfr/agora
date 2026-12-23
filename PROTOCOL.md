@@ -118,7 +118,8 @@ All carry `t` (type), `ts` (milliseconds) and `sig`. Binary fields are base64url
 - `vote {poll, choice[], seq, sig: LSAG(vote)}`
 - `action {title, details, threshold, closes, ring[], nonce, sig: LSAG(create)}`
 - `pledge {action, on, seq, sig: LSAG(pledge)}`
-- `key {by, kid, boxes: [{to, box}] (1 to 12), sig: schnorr}`
+- `key {by, kid, boxes: [{to, box}] (1 to 12), out?, sig: schnorr}` — `out`:
+  sorted keys of everyone its author knew to be excluded; the second rules need it.
 
 A card is `{key, box, name?}`: the ristretto key, the SHA-256 of the member's pqbox KEM public
 key, a pseudonym. The KEM public key itself (`boxKey`, a 1,671-byte `pqbox-max` key) is too large
@@ -206,18 +207,27 @@ admission needs.
      once the motions already passed are applied, as many "yes" are set aside.
 5. **Late members.** A member outside the ring of a motion that passed, whose admission has not
    seen it, stays a member if the rest of the rules say so, but gets no group key by itself: a
-   member has to give it to them (an ordinary `key` event). Until then their own `key` events are
-   ignored. Being in the ring of a later motion that passed settles it too.
+   member who is not late has to give it to them (a `key` event whose `out` names whom the motion
+   excluded). Until then their own `key` events are ignored, and their device does not write. Being in
+   the ring of a later motion that passed settles it too.
 6. Votes, pledges, polls and actions count as under the first rules, and a poll stays readable if
    the admission of someone in its ring stops counting later.
-7. Keys: as under the first rules; and a key first boxed to someone excluded, by a member who did
-   not know it yet, is replaced.
+7. **Keys.** No date counts. A key is **safe** if a current member who is not late has a `key` event for
+   it whose `out` holds everyone excluded, and no current member boxed it to one of them. Members
+   write with a safe key and no other; of several, the one whose first `key` event is dated last.
+   - No safe key while someone is excluded: a member makes one.
+   - A member who boxed a key to someone all the others' `key` events for it leave out runs an app that
+     does not know these rules, or passed it on: the key is no longer safe, another is made, and it does
+     not go to that member until another member gives it (as in 5).
 
 **What a device does.** A member's device adds `seen` to what it signs. It gives `of` to one
 newcomer at a time. Where `k = 1`, a second member's device vouches by itself for a newcomer a
 member vouched for (`auto`): the first vouch lets the person in, the second witnesses it. It does the same for
 members let in by someone who was alone, and two devices do so for whoever used an entry password. A newcomer's device ignores a vouch naming a motion it has
 never seen.
+
+It never writes with a key that is not safe: if it knows of an exclusion and there is no safe key, it
+makes one first; if there is one it was not given, it waits for a member to give it. It never boxes a key to someone in that key's `out`, even if it does not know why.
 
 ### Moving an older group
 

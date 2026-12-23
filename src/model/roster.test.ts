@@ -1,7 +1,7 @@
 /** The second membership rules: what a member who modifies the app can and cannot do. */
 import { describe, expect, test } from "bun:test";
 import { newIssuer } from "../crypto/blind";
-import { groupKeys } from "../crypto/seal";
+import { groupKeys, keyId } from "../crypto/seal";
 import { randomBytes, toB64u } from "../lib/bytes";
 import {
   createAdmit,
@@ -90,6 +90,16 @@ class Club {
         at,
       ),
     );
+  }
+  /** A key as the app makes it: it says who its author knows to be out. */
+  async rekey(
+    by: string,
+    key: Uint8Array,
+    to: readonly { box: string; boxKey: string }[],
+    at: number,
+  ): Promise<void> {
+    const out = (await this.view(at, by)).excluded.map((m) => m.key);
+    for (const ev of createKeyEvents(this.g, this.me(by), key, to, at, out)) this.add(ev);
   }
   motion(
     author: string,
@@ -425,8 +435,7 @@ describe("an expelled member", () => {
     const c = await withoutAda();
     const key = randomBytes(32);
     const to = (n: string) => ({ box: c.me(n).card.box, boxKey: c.me(n).boxKey });
-    for (const ev of createKeyEvents(c.g, c.me("bob"), key, ["bob", "carol"].map(to), 6 * HOUR))
-      c.add(ev);
+    await c.rekey("bob", key, ["bob", "carol"].map(to), 6 * HOUR);
     for (const at of [4.9 * HOUR, 7 * HOUR])
       for (const ev of createKeyEvents(
         c.g,
@@ -434,6 +443,7 @@ describe("an expelled member", () => {
         randomBytes(32),
         ["ada", "bob", "carol"].map(to),
         at,
+        [c.key("ada")],
       ))
         c.add(ev);
     expect((await c.view(8 * HOUR, "bob")).writeKey).toEqual(key);
@@ -531,20 +541,20 @@ describe("partitions, clocks and late arrivals", () => {
     expect(v0.needsRekey).toBe(true);
     expect(v0.lateMembers.map((m) => m.name)).toEqual(["zoe"]);
     const five = v0.members.filter((m) => m.name !== "zoe");
-    for (const ev of createKeyEvents(c.g, c.me("ada"), key, five, 6 * HOUR)) c.add(ev);
+    await c.rekey("ada", key, five, 6 * HOUR);
     const v = await sameInEveryOrder(c);
     expect(names(v)).toEqual(["ada", "bob", "carol", "dan", "eve", "zoe"]);
     expect(v.needsGrant).toEqual([]);
     expect(v.lateMembers.map((m) => m.name)).toEqual(["zoe"]);
     // Zoe cannot have the group write with a key of hers in the meantime.
     const hers = randomBytes(32);
-    for (const ev of createKeyEvents(c.g, c.me("zoe"), hers, v.members, 7 * HOUR)) c.add(ev);
+    await c.rekey("zoe", hers, v.members, 7 * HOUR);
     expect((await c.view(8 * HOUR, "bob")).writeKey).toEqual(key);
     // Someone says yes: she gets the key.
-    for (const ev of createKeyEvents(c.g, c.me("eve"), key, v.lateMembers, 9 * HOUR)) c.add(ev);
+    await c.rekey("eve", key, v.lateMembers, 9 * HOUR);
     const after = await c.view(10 * HOUR, "zoe");
     expect(after.lateMembers).toEqual([]);
-    expect(after.writeKey).toEqual(key);
+    expect(after.keys.has(keyId(key))).toBe(true);
     // Known to the next exclusion, she is one of the others from then on.
     const first = v.motions;
     c.motion("ada", "eve", ["ada", "bob", "carol", "dan", "eve", "zoe"], {
@@ -560,14 +570,7 @@ describe("partitions, clocks and late arrivals", () => {
 
   test("someone let in after an exclusion, knowing it, gets the key by itself", async () => {
     const c = await withoutAda();
-    for (const ev of createKeyEvents(
-      c.g,
-      c.me("bob"),
-      randomBytes(32),
-      (await c.view(6 * HOUR)).members,
-      6 * HOUR,
-    ))
-      c.add(ev);
+    await c.rekey("bob", randomBytes(32), (await c.view(6 * HOUR)).members, 6 * HOUR);
     await c.join("dan", ["bob", "carol"], 7 * HOUR);
     const v = await c.view(8 * HOUR, "bob");
     expect(names(v)).toEqual(["bob", "carol", "dan"]);
@@ -601,7 +604,7 @@ describe("partitions, clocks and late arrivals", () => {
     });
     // Rekeyed for y's exclusion on a device that has not heard of the motion against x.
     const five = (await c.view(5 * HOUR)).members;
-    for (const ev of createKeyEvents(c.g, c.me("dan"), randomBytes(32), five, 6 * HOUR)) c.add(ev);
+    await c.rekey("dan", randomBytes(32), five, 6 * HOUR);
     expect((await c.view(7 * HOUR)).needsRekey).toBe(false);
     c.motion("ada", "x", all, {
       at: 3 * HOUR,
@@ -789,5 +792,45 @@ describe("dates that would give a right", () => {
     witness("fake", "mallory");
     const v = await sameInEveryOrder(c);
     expect(names(v)).toEqual(["ada", "bob", "carol", "dan", "mallory"]);
+  });
+
+  test("a key does not pass for one made after an exclusion because it says so", async () => {
+    const c = await club(["carol", "dan", "x"]);
+    const all = ["ada", "bob", "carol", "dan", "x"];
+    const to = (list: string[]) =>
+      list.map((n) => ({ box: c.me(n).card.box, boxKey: c.me(n).boxKey }));
+    c.motion("ada", "x", all, { at: 3 * HOUR, closes: 4 * HOUR, yes: ["ada", "bob", "carol"] });
+    // Dated long after, on a device that had not heard of the exclusion.
+    for (const ev of createKeyEvents(c.g, c.me("dan"), randomBytes(32), to(all), 50 * HOUR, []))
+      c.add(ev);
+    expect(await c.view()).toMatchObject({ needsRekey: true, writable: false });
+    // And one made knowing it is good, whatever the clock of its author says.
+    const key = randomBytes(32);
+    for (const ev of createKeyEvents(c.g, c.me("bob"), key, to(all.slice(0, 4)), HOUR, c.keys("x")))
+      c.add(ev);
+    const v = await sameInEveryOrder(c, 100 * HOUR, 10);
+    expect(v).toMatchObject({ needsRekey: false, writable: true, writeKey: key });
+    // The excluded member says the key was given to them: they are not one to say so.
+    for (const ev of createKeyEvents(c.g, c.me("x"), key, to(["x"]), 3.5 * HOUR, [])) c.add(ev);
+    expect((await c.view()).needsRekey).toBe(false);
+  });
+
+  test("a member cannot have another one's key held back by lying about an old key", async () => {
+    const c = await club(["carol", "dan", "x"]);
+    const all = ["ada", "bob", "carol", "dan", "x"];
+    const to = (list: string[]) =>
+      list.map((n) => ({ box: c.me(n).card.box, boxKey: c.me(n).boxKey }));
+    // An early key ada made and bob gave to x, when x was one of them.
+    const old = randomBytes(32);
+    for (const ev of createKeyEvents(c.g, c.me("ada"), old, to(all.slice(0, 4)), 2.5 * HOUR, []))
+      c.add(ev);
+    for (const ev of createKeyEvents(c.g, c.me("bob"), old, to(["x"]), 2.6 * HOUR, [])) c.add(ev);
+    c.motion("ada", "x", all, { at: 3 * HOUR, closes: 4 * HOUR, yes: ["ada", "bob", "carol"] });
+    // Dan says that key was made without x.
+    for (const ev of createKeyEvents(c.g, c.me("dan"), old, to(["dan"]), 2.4 * HOUR, c.keys("x")))
+      c.add(ev);
+    const v = await c.view();
+    expect(v.lateMembers).toEqual([]);
+    expect(v.needsRekey).toBe(true);
   });
 });

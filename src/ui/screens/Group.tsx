@@ -134,6 +134,11 @@ export function GroupScreen(props: { id: string; tab: GroupTab; item?: string })
           {t("moveDoubt")}
         </p>
       )}
+      {view?.me && !view.writable && !(view.mayRekey && view.needsRekey) && (
+        <p class="notice" role="status" data-testid="no-key">
+          {t("noKeyYet")}
+        </p>
+      )}
       {view?.me && s.requests.value.length > 0 && tab !== "members" && (
         <Link to={{ name: "group", id: props.id, tab: "members" }} class="notice notice-link">
           {t("requestsCount", { n: s.requests.value.length })} →

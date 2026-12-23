@@ -40,6 +40,8 @@ const MAX_REQUEST_BOX = 4096;
 export const SKEW_MS = 5 * 60_000;
 /** Motions an event may say it has seen. */
 export const MAX_SEEN = 256;
+/** Excluded members a key event may name. */
+export const MAX_OUT = 1024;
 /** Under the second rules, one member's word is never enough once there are two. */
 export const MIN_VOUCHES = 2;
 
@@ -246,6 +248,11 @@ export interface KeyEvent {
   by: string;
   kid: string;
   boxes: KeyBox[];
+  /**
+   * Everyone its author knew to be excluded (sorted keys): the key was not for them. This, and
+   * not the date, tells a key made after an exclusion. Older versions do not write it.
+   */
+  out?: string[];
   sig: string;
 }
 
@@ -411,7 +418,12 @@ function isCard(v: unknown): v is MemberCard {
 }
 
 function isRing(v: unknown): v is string[] {
-  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_MEMBERS) return false;
+  return isKeys(v, MAX_MEMBERS) && v.length > 0;
+}
+
+/** Sorted, unique keys. */
+function isKeys(v: unknown, max: number): v is string[] {
+  if (!Array.isArray(v) || v.length > max) return false;
   for (let i = 0; i < v.length; i++) {
     if (!isKey(v[i])) return false;
     if (i > 0 && (v[i - 1] as string) >= (v[i] as string)) return false;
@@ -517,6 +529,7 @@ export function parseEvent(raw: unknown): AgoraEvent | null {
       if (!Array.isArray(e.boxes) || e.boxes.length === 0 || e.boxes.length > MAX_KEY_BOXES)
         return null;
       if (!e.boxes.every((b) => isObj(b) && isKey(b.to) && isBin(b.box))) return null;
+      if (e.out !== undefined && !isKeys(e.out, MAX_OUT)) return null;
       return raw as unknown as KeyEvent;
     case "rules": {
       if (e.rules !== 2 || !isKey(e.by) || !isRing(e.members) || !isBin(e.sig, 64)) return null;

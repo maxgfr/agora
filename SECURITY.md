@@ -43,6 +43,11 @@
   members to start from. An older link does not: if a founder expelled since signed another list, a
   newcomer's device lets nobody in and asks for a fresh link. A founder who was not expelled, and the
   people she made up, can still show a newcomer with an older link a group of their own.
+- **An app that runs older code after the move** (an old page brought back on a member's device) can still
+  hand a key to someone expelled. The others notice, make a new key within about 20 seconds of one of
+  them being online, and give it to that member only when someone confirms. What was written in between
+  can be read by the expelled person. Likewise a device that has not heard of an exclusion yet keeps
+  writing with the old key.
 - **A date still settles what gives nobody a right**, because nothing better exists: a poll or an action
   dated before an exclusion counts (it can be the expelled person's: its signature does not say whose it
   is), and so does a vote dated before a poll closes. For a motion, a "yes" stays, so that nobody undoes an

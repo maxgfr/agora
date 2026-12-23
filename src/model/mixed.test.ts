@@ -4,8 +4,10 @@
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { excluded, Group, idle, names, titles } from "../../test/devices";
-import { createRules } from "./author";
+import { createAgree, createKeyEvents, createRules } from "./author";
 import { inviteFragment, parseInvite } from "./codes";
+import { eventId } from "./events";
+import { joinRecord } from "./session";
 
 setDefaultTimeout(30_000);
 
@@ -87,6 +89,203 @@ describe("what the published app stored", () => {
     await idle(zoe);
     expect(names(zoe)).toBe("ada");
   });
+});
+
+describe("one member never updated", () => {
+  test("is not left behind, and hands no key to someone excluded", async () => {
+    const g = await found("ada", { app: "old", rules: 1 });
+    for (const n of ["bob", "carol", "dan", "eve"]) await g.join(n, ["ada"], "old");
+    await g.write("ada", "before");
+    for (const n of ["ada", "carol", "dan", "eve"]) await g.restart(n, "new");
+    await g.d("ada").s.moveToSecondRules();
+    await g.settle();
+    // Bob's app cannot follow: nobody goes without it. Had they, it would not know gay, let in since,
+    // nor count a motion she votes on, and would take dan for a member who lacks the new key.
+    await g.join("gay", ["carol"]);
+    await g.exclude("dan", ["ada", "carol", "eve", "gay"]);
+    await g.settle();
+    const rest = ["ada", "bob", "carol", "eve", "gay"];
+    everyone(g, ...rest);
+    for (const n of rest) await g.write(n, `after, ${n}`);
+    await g.settle();
+    const after = rest.map((n) => `after, ${n}`).sort();
+    expect(titles(g.d("dan"))).toEqual(["before"]);
+    for (const n of rest) expect(titles(g.d(n)).sort()).toEqual([...after, "before"]);
+    // Once updated, the group moves, without dan.
+    await g.restart("bob", "new");
+    await g.settle();
+    for (const n of rest) expect(g.d(n).s.view.value?.rules).toBe(2);
+    await g.write("bob", "moved");
+    await g.settle();
+    expect(titles(g.d("ada"))).toContain("moved");
+    expect(titles(g.d("dan"))).toEqual(["before"]);
+    everyone(g, ...rest);
+  });
+});
+
+/** A group made by the published app, all its devices updated, then moved by its founder. */
+async function moved(...rest: string[]) {
+  const g = await found("ada", { app: "old", rules: 1 });
+  for (const n of rest) await g.join(n, ["ada"], "old");
+  await g.write("ada", "before");
+  for (const n of ["ada", ...rest]) await g.restart(n, "new");
+  await g.d("ada").s.moveToSecondRules();
+  await g.settle();
+  for (const d of g.all) expect([d.name, d.s.view.value?.rules]).toEqual([d.name, 2]);
+  everyone(g, "ada", ...rest);
+  return g;
+}
+
+describe("a moved group", () => {
+  test("keeps what it held, lets people in, and excludes two at once", async () => {
+    const g = await moved("bob", "carol", "dan", "eve", "fay");
+    for (const d of g.all) expect(titles(d)).toEqual(["before"]);
+    await g.join("gay", ["bob"]);
+    everyone(g, "ada", "bob", "carol", "dan", "eve", "fay", "gay");
+    const yes = ["ada", "bob", "carol", "gay"];
+    await g.motion("ada", "dan", yes);
+    await g.motion("bob", "eve", [...yes, "dan"]);
+    g.clock.pass(61_000);
+    // At once, before any device made a new key by itself.
+    await g.write("bob", "secret");
+    await g.settle();
+    everyone(g, "ada", "bob", "carol", "fay", "gay");
+    for (const n of ["ada", "carol", "fay", "gay"]) expect(titles(g.d(n))).toContain("secret");
+    for (const n of ["dan", "eve"]) expect(titles(g.d(n))).toEqual(["before"]);
+  });
+
+  test("waits for a device that is offline, and is the same for it when it comes back", async () => {
+    const g = await found("ada", { app: "old", rules: 1 });
+    for (const n of ["bob", "carol", "dan"]) await g.join(n, ["ada"], "old");
+    for (const n of ["ada", "bob", "carol", "dan"]) await g.restart(n, "new");
+    const online = g.all.filter((d) => d.name !== "dan");
+    await g.d("ada").s.moveToSecondRules();
+    await g.settle(online);
+    expect(g.d("ada").s.view.value?.rules).toBe(1);
+    expect(g.d("ada").s.pendingMove.value?.missing).toEqual([g.d("dan").s.me.card.key]);
+    // Dan comes back for a moment: that is all it takes. Then he misses the rest of it.
+    await g.sync();
+    await g.d("dan").s.maintain();
+    await g.sync();
+    expect(g.d("dan").s.view.value?.rules).toBe(2);
+    const eve = await g.add("eve");
+    const now = g.all.filter((d) => d.name !== "dan");
+    await g.sync(now);
+    await g.d("bob").s.vouch(eve.s.me.card);
+    await g.settle(now);
+    await g.settle();
+    everyone(g, "ada", "bob", "carol", "dan", "eve");
+  });
+
+  test("is proposed again when the members changed in the meantime", async () => {
+    const g = await found("ada", { app: "old", rules: 1 });
+    for (const n of ["bob", "carol", "gone"]) await g.join(n, ["ada"], "old");
+    for (const n of ["ada", "bob", "carol"]) await g.restart(n, "new");
+    await g.d("ada").s.moveToSecondRules();
+    await g.settle();
+    expect(g.d("bob").s.view.value?.rules).toBe(1);
+    // Someone comes in, and the member who never opens the app again is excluded.
+    await g.join("eve", ["bob"]);
+    await g.exclude("gone", ["ada", "bob", "carol"]);
+    await g.settle();
+    const live = g.all.filter((d) => d.name !== "gone");
+    for (const d of live) expect(d.s.view.value?.rules).toBe(2);
+    everyone(g, "ada", "bob", "carol", "eve");
+    expect(new Set(live.map((d) => d.s.view.value?.rulesId)).size).toBe(1);
+  });
+
+  test("changes key when an app that is not updated gives it to someone excluded", async () => {
+    const g = await moved("bob", "carol", "dan", "eve");
+    await g.exclude("dan", ["ada", "carol", "eve", "bob"]);
+    await g.settle();
+    const key = g.d("bob").s.view.value?.currentKey as Uint8Array;
+    expect(key).toBeDefined();
+    // Bob's phone had the published app open: to it, dan is a member who lacks the key.
+    const bob = g.d("bob").s;
+    const dan = g.d("dan").s.me;
+    for (const ev of createKeyEvents(bob.g, bob.me, key, [
+      { box: dan.card.box, boxKey: dan.boxKey },
+    ]))
+      await bob.publish(ev);
+    await g.settle();
+    await g.write("ada", "after the leak");
+    await g.settle();
+    expect(titles(g.d("dan"))).toEqual(["before"]);
+    for (const n of ["carol", "eve"]) expect(titles(g.d(n))).toContain("after the leak");
+    // The next key does not go to bob by itself, or it would leak the same way. Someone decides.
+    expect(titles(g.d("bob"))).not.toContain("after the leak");
+    expect(g.d("ada").s.view.value?.lateMembers.map((m) => m.name)).toEqual(["bob"]);
+    await expect(g.write("bob", "nobody but members")).rejects.toThrow("give you the group's key");
+    await g.d("ada").s.giveKey(bob.me.card.key);
+    await g.settle();
+    expect(titles(g.d("bob"))).toContain("after the leak");
+    await g.write("bob", "back");
+    await g.settle();
+    expect(titles(g.d("carol"))).toContain("back");
+    expect(titles(g.d("dan"))).toEqual(["before"]);
+  });
+
+  test("is not taken back by its founder once she is out", async () => {
+    const g = await moved("bob", "carol", "dan");
+    await g.exclude("ada", ["bob", "carol", "dan"]);
+    await g.settle();
+    const { s } = g.d("ada");
+    const id = await s.publish(createRules(s.g, s.me, [s.me.card.key], [], 1000));
+    await g.settle();
+    everyone(g, "bob", "carol", "dan");
+    // Someone new, with an older link: two lists are signed, so they are not let in on a guess.
+    const eve = await g.add("eve");
+    await g.sync();
+    expect(eve.s.doubt.value).toBe(true);
+    expect(eve.s.view.value?.me).toBeUndefined();
+    // Bob's link says which one he follows. Opened on the same device, it settles it.
+    const link = parseInvite(`https://x/#${inviteFragment(g.d("bob").s.invitation())}`);
+    expect(link?.rules).toBe(g.d("bob").s.view.value?.rulesId as string);
+    expect(link?.rules).not.toBe(id);
+    eve.s.pinMove(link?.rules);
+    await g.sync();
+    expect(names(eve)).toBe("bob,carol,dan");
+    await g.d("bob").s.vouch(eve.s.me.card);
+    await g.settle();
+    everyone(g, "bob", "carol", "dan", "eve");
+  });
+
+  test("a founder cannot leave members out of the list without their device noticing", async () => {
+    const g = await found("ada", { rules: 1 });
+    for (const n of ["bob", "carol", "dan", "eve"]) await g.join(n, ["ada"]);
+    const { s } = g.d("ada");
+    const list = ["ada", "carol"].map((n) => g.d(n).s.me.card.key);
+    const rules = createRules(s.g, s.me, list, []);
+    await s.publish(rules);
+    // Even with an accomplice whose modified app agrees.
+    const carol = g.d("carol").s;
+    await carol.publish(createAgree(carol.g, carol.me, eventId(rules)));
+    await g.settle();
+    for (const n of ["bob", "dan", "eve"]) {
+      expect(g.d(n).s.view.value?.rules).toBe(1);
+      expect(names(g.d(n))).toBe("ada,bob,carol,dan,eve");
+      expect(g.d(n).s.doubt.value).toBe(true);
+    }
+  });
+});
+
+test("a group with old and new devices, never moved: both agree on everything", async () => {
+  const g = await found("ada", { app: "old", rules: 1 });
+  await g.join("bob", ["ada"], "new");
+  await g.join("carol", ["bob"], "old");
+  await g.join("dan", ["carol"], "new");
+  await g.join("eve", ["dan"], "old");
+  everyone(g, "ada", "bob", "carol", "dan", "eve");
+  await g.exclude("eve", ["bob", "carol", "ada"]);
+  await g.write("dan", "right after");
+  await g.settle();
+  everyone(g, "ada", "bob", "carol", "dan");
+  await g.write("ada", "from an old app");
+  await g.settle();
+  for (const n of ["ada", "bob", "carol", "dan"])
+    expect(titles(g.d(n)).sort()).toEqual(["from an old app", "right after"]);
+  expect(titles(g.d("eve"))).toEqual([]);
+  expect(joinRecord(g.inv).rules).toBeUndefined();
 });
 
 test("invitations carry the list of members only where a group moved", async () => {
