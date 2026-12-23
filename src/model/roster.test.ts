@@ -753,3 +753,55 @@ describe("which rules", () => {
     expect(names(await c.view())).toEqual(["ada", "bob", "carol"]);
   });
 });
+
+describe("dates that would give a right", () => {
+  test("someone excluded since cannot take back an old yes to bring another one back", async () => {
+    const c = await club(["carol", "dan", "eve"]);
+    const all = ["ada", "bob", "carol", "dan", "eve"];
+    const first = c.motion("ada", "eve", all, {
+      at: 3 * HOUR,
+      closes: 4 * HOUR,
+      yes: ["ada", "bob", "dan"],
+    });
+    c.motion("ada", "dan", ["ada", "bob", "carol", "dan"], {
+      at: 5 * HOUR,
+      closes: 6 * HOUR,
+      yes: ["ada", "bob", "carol"],
+      seen: [first],
+    });
+    expect(names(await c.view())).toEqual(["ada", "bob", "carol"]);
+    // Dan's yes was needed. He dates a change of mind before the closing.
+    const poll = c.events.get(first) as Parameters<typeof createVote>[2];
+    c.add(createVote(c.g, c.me("dan"), poll, first, [1], 7, 3.5 * HOUR));
+    const v = await sameInEveryOrder(c);
+    expect(names(v)).toEqual(["ada", "bob", "carol"]);
+    expect(v.polls.find((p) => p.id === first)).toMatchObject({ counts: [3, 0], yesStays: true });
+  });
+
+  test("a spent entry password does not go to whoever dates their entry before", async () => {
+    const org = newIssuer();
+    const c = new Club({ vouches: 0, issuers: [toB64u(org.pub)] });
+    const { event, passwords } = createPassBatch(c.g, org, 6, 1.5 * HOUR);
+    const batch = c.add(event);
+    const enter = (name: string, i: number, at: number) => {
+      const pw = normalizePassword(passwords[i] as string) as string;
+      const pass = passProof(c.g, c.me(name), event, batch, pw);
+      c.add(createAdmit(c.g, c.me(name), { vouches: [], pass, seen: [] }, at));
+    };
+    ["bob", "carol", "dan", "mallory"].forEach((n, i) => {
+      enter(n, i, 2 * HOUR + i);
+    });
+    expect((await c.view()).members.filter((m) => m.unwitnessed)).toHaveLength(4);
+    const witness = (by: string, who: string) =>
+      c.add(createVouchEvent(c.g, c.me(by), c.me(who).card, 3 * HOUR, { seen: [], auto: true }));
+    for (const n of ["bob", "carol", "dan", "mallory"])
+      for (const by of ["ada", "bob", "carol"].filter((x) => x !== n).slice(0, 2)) witness(by, n);
+    expect((await c.view()).members.filter((m) => m.unwitnessed)).toEqual([]);
+    // Mallory learns bob's password later, and has only herself to say her other key came first.
+    enter("fake", 0, 1.6 * HOUR);
+    witness("mallory", "fake");
+    witness("fake", "mallory");
+    const v = await sameInEveryOrder(c);
+    expect(names(v)).toEqual(["ada", "bob", "carol", "dan", "mallory"]);
+  });
+});

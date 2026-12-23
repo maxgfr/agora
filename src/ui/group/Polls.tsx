@@ -205,6 +205,8 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
     );
   }
   const inRing = pv.poll.ring.includes(s.me.card.key);
+  // Under the second rules a yes to an exclusion counts for good: say so before, not after.
+  const settled = pv.yesStays && pv.mine?.choice[0] === 0;
   const canVote = inRing && !pv.closed && (!pv.mine || editing);
   const toggle = (i: number) => {
     if (!pv.poll.multi) setChoice([i]);
@@ -225,6 +227,7 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
         {pv.needed !== undefined && !pv.closed && (
           <p class="hint" data-testid="motion-needs">
             {t("motionNeeds", { n: pv.needed })}
+            {pv.yesStays && ` ${t("yesStays")}`}
           </p>
         )}
         {!!pv.omitted && <p class="notice">{t("motionOmits", { n: pv.omitted })}</p>}
@@ -282,7 +285,7 @@ export function PollDetail(props: { s: GroupSession; view: GroupView; id: string
                 {t("yourVote", { c: pv.mine.choice.map((c) => pv.poll.options[c]).join(", ") })}
               </p>
             )}
-            {pv.mine && !pv.closed && inRing && (
+            {pv.mine && !pv.closed && inRing && !settled && (
               <button
                 type="button"
                 class="btn btn-small"

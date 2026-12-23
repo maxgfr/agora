@@ -37,6 +37,16 @@
   rests on the founder's word: a founder expelled later can sign another one. Devices that followed the first keep it and
   warn; someone who joins afterwards cannot tell which is right. To be sure of
   leaving a founder out of such a group, start a new one.
+- **A date still settles what gives nobody a right**, because nothing better exists: a poll or an action
+  dated before an exclusion counts (it can be the expelled person's: its signature does not say whose it
+  is), and so does a vote dated before a poll closes. For a motion, a "yes" stays, so that nobody undoes an
+  exclusion by dating a change of mind; but a missing "yes" from someone in its ring can still turn up
+  later and pass it.
+- **People expelled who were once a majority together** can vote on as if at that time: a motion dated
+  then, that says it knew of no exclusion, passes with more than half of the members of then. Nothing in the
+  events tells it from a motion held by the other half of a group that was cut in two.
+- **Organizers stay organizers.** Expelling one does not cancel the tickets and entry passwords they can
+  sign: they can let themselves in again under another name. Start a new group.
 - **Timing can still point at a voter.** Relays get anonymous events first, each under a key used once, and
   members you are connected to only hear of them from there. A relay still sees the IP address an event came
   from, and a member who watches the relays can compare the moment a vote appears with who is online: with
@@ -60,8 +70,6 @@
 - **Metadata.** Relays and trackers see IP addresses, the topic tag, the size bucket and the
   timing of events (the number of events per group, and when). WebRTC peers see each other's IP
   unless "never reveal my IP" (TURN) is on. Using Tor or a VPN hides your address from them.
-- **Timestamps are claimed by their authors.** A voter could backdate a vote to slip it in after
-  a poll closes; members would see it appear late.
 - **Results depend on what a device received.** Two devices with the same events agree; a relay
   can withhold events (peer-to-peer sync and several relays make this harder).
 - **Group size.** Rings are capped at 256 members; a vote is then about 8 KiB.

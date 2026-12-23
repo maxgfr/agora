@@ -121,6 +121,7 @@ const fr = {
   closesAt: "Clôture {t}",
   vote: "Voter",
   changeVote: "Changer mon vote",
+  yesStays: "Un oui à une exclusion ne se reprend pas.",
   yourVote: "Vous avez voté : {c}",
   notInRing: "Vous n'étiez pas membre à la création de ce sondage.",
   ringNote:
@@ -418,6 +419,7 @@ const en: Dict = {
   closesAt: "Closes {t}",
   vote: "Vote",
   changeVote: "Change my vote",
+  yesStays: "A yes to an exclusion cannot be taken back.",
   yourVote: "You voted: {c}",
   notInRing: "You were not a member when this poll was created.",
   ringNote:

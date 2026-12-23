@@ -182,13 +182,15 @@ admission needs.
      root (once the admission says it has seen an exclusion pass: every member of that motion's
      ring still in); or
    - a ticket, or an unspent entry password. A password claimed by two keys belongs to the one in
-     the ring of a motion that passed, else to the earliest.
+     the ring of a motion that passed, else to the one with `vouch` events from more members
+     (devices give them by themselves, see below), and only on a tie to the earliest.
 
    Vouches without `seen` count only in a group moved by a `rules` event.
 3. **A vouch by an excluded member** counts only for keys in the ring of the motion that excluded
    them.
 4. **A motion** (`poll` with `exclude`) is judged against the group as its author knew it: the
-   motions in its `seen` that closed before its `ts` and passed are applied first. It passes at `closes` if
+   motions in its `seen` that passed, and whose target its ring leaves out, are applied first. In a
+   motion made under these rules (it has `seen`, or the genesis is `genesis/2`) a "yes" stays: a later "no" of the same key image does not replace it. It passes at `closes` if
    - its target and its whole ring are members then, and
    - option 0 has more than half of the members **it concerns**: its target, its ring, and every
      other member, except those whose admission (the newcomer or a voucher) has _seen_ the motion,
@@ -212,7 +214,7 @@ admission needs.
 **What a device does.** A member's device adds `seen` to what it signs. It gives `of` to one
 newcomer at a time. Where `k = 1`, a second member's device vouches by itself for a newcomer a
 member vouched for (`auto`): the first vouch lets the person in, the second witnesses it. It does the same for
-members let in by someone who was alone. A newcomer's device ignores a vouch naming a motion it has
+members let in by someone who was alone, and two devices do so for whoever used an entry password. A newcomer's device ignores a vouch naming a motion it has
 never seen.
 
 **Moving an older group.** The founder publishes a `rules` event with the roster and the

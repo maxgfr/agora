@@ -47,7 +47,7 @@ export interface MemberView extends MemberCard {
   issuer?: string;
   admittedAt: number;
   excludedAt?: number;
-  /** Let in by one member alone, and nobody else's word ties them to the group yet. */
+  /** Too few members' devices witnessed how they came in yet (see `toSecond` in ./session.ts). */
   unwitnessed?: boolean;
 }
 
@@ -65,6 +65,8 @@ export interface PollView {
   /** For a motion: "yes" votes it takes, and how many members its ring leaves out. */
   needed?: number;
   omitted?: number;
+  /** A "yes" cannot be taken back. */
+  yesStays?: boolean;
 }
 
 export interface ActionView {
@@ -125,6 +127,9 @@ export interface PassBatchView {
   /** Key images already spent, to tell a newcomer their password was used. */
   spent: Set<string>;
 }
+
+/** Members' devices that witness who used an entry password. */
+const PASS_WITNESSES = 2;
 
 const imageOf = (sig: string) => toHex(fromB64u(sig).subarray(0, 32));
 
@@ -239,9 +244,18 @@ export function fold(
   };
   const current = () => [...roster.values()].filter((m) => m.excludedAt === undefined);
 
+  // Under the second rules a "yes" to an exclusion stays: dating a change of mind before the closing
+  // would bring back someone who is out. A motion made before a group moved is counted as it was.
+  const yesStays = (poll: Poll) =>
+    view.rules === 2 && !!poll.exclude && (!!poll.seen || genesis.t === "genesis/2");
   const tallyPoll = (id: string, poll: Poll) => {
     const inTime = (votes.get(id) ?? []).filter(([, v]) => v.ts <= poll.closes);
     const latest = latestByImage(inTime);
+    if (yesStays(poll))
+      for (const [, v] of inTime) {
+        const last = latest.get(imageOf(v.sig)) as Vote;
+        if (v.choice[0] === 0) latest.set(imageOf(v.sig), { ...v, seq: last.seq });
+      }
     const counts = new Array<number>(poll.options.length).fill(0);
     for (const v of latest.values()) {
       for (const c of v.choice) if (c < counts.length) counts[c] = (counts[c] ?? 0) + 1;
@@ -340,12 +354,13 @@ export function fold(
       const at = r.excluded.get(key);
       if (at !== undefined) m.excludedAt = at;
       const s = r.standings.get(key);
-      if (
-        s?.need === 1 &&
-        !vouches.some(
-          (v) => v.for.key === key && !s.backers.includes(v.by) && r.standings.has(v.by),
-        )
-      )
+      const witnesses = new Set(
+        vouches
+          .filter((v) => v.for.key === key && v.by !== key && r.standings.has(v.by))
+          .map((v) => v.by),
+      );
+      for (const by of s?.backers ?? []) witnesses.delete(by);
+      if (witnesses.size < (s?.via === "pass" ? PASS_WITNESSES : s?.need === 1 ? 1 : 0))
         m.unwitnessed = true;
       roster.set(key, m);
     }
@@ -469,6 +484,7 @@ export function fold(
       const verdict = verdicts.get(id);
       pv.needed = verdict?.needed ?? votesNeeded(poll.ring.length);
       pv.omitted = verdict?.omitted.length ?? 0;
+      pv.yesStays = yesStays(poll);
       if (pv.closed) pv.passed = verdict?.passed ?? (counts[0] ?? 0) >= pv.needed;
     }
     view.polls.push(pv);

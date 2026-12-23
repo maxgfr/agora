@@ -161,11 +161,30 @@ export function buildRoster(input: RosterInput): Roster {
   };
   const stood = new Map<string, Map<string, Standing>>();
   const anyPass = admits.some(([, a]) => a.pass);
-  const stand = (passed: readonly Motion[], ring?: Motion): Map<string, Standing> => {
+  const stand = (
+    passed: readonly Motion[],
+    ring?: Motion,
+    /** Leave out the entry passwords two keys claim. */
+    undisputed = false,
+  ): Map<string, Standing> => {
     const known = [...passed]
       .sort((a, b) => a.poll.closes - b.poll.closes || byId(a, b))
       .concat(ring ? [ring] : []);
-    // An entry password lets one key in: one a motion knew, else the first.
+    // An entry password lets one key in: one a motion knew, else the one most members witnessed
+    // (their devices do it by themselves). Someone who learns a spent password later, and dates
+    // their entry before, has nobody to say so. The date only settles a tie.
+    const witnesses = (
+      key: string,
+      among: readonly string[],
+      sure: ReadonlyMap<string, Standing>,
+    ) =>
+      new Set(
+        (votesFor.get(key) ?? [])
+          .map((v) => v.by)
+          .filter(
+            (by) => sure.has(by) && !among.includes(by) && !passed.some((m) => m.target === by),
+          ),
+      ).size;
     const owner = new Map<string, string>();
     const claims = new Map<string, string[]>();
     for (const [, a] of admits) {
@@ -173,8 +192,18 @@ export function buildRoster(input: RosterInput): Roster {
       if (img !== undefined) claims.set(img, [...(claims.get(img) ?? []), a.member.key]);
     }
     for (const [img, keys] of claims) {
-      const m = known.find((x) => keys.some((k) => inRing(x, k)));
-      owner.set(img, (m ? keys.find((k) => inRing(m, k)) : keys[0]) as string);
+      const among = [...new Set(keys)];
+      if (among.length === 1) {
+        owner.set(img, among[0] as string);
+        continue;
+      }
+      const m = known.find((x) => among.some((k) => inRing(x, k)));
+      if (m) owner.set(img, among.find((k) => inRing(m, k)) as string);
+      else if (!undisputed) {
+        const sure = stand(passed, ring, true);
+        const seen = among.map((k) => witnesses(k, among, sure));
+        owner.set(img, among[seen.indexOf(Math.max(...seen))] as string);
+      }
     }
     const out = new Map<string, Standing>();
     for (const key of roots)
@@ -234,10 +263,11 @@ export function buildRoster(input: RosterInput): Roster {
   const judge = (m: Motion): Verdict => {
     const known = cache.get(m.id);
     if (known) return known;
-    // What it had seen pass before it was made. Ids are hashes, so motions cannot form a loop.
+    // What had passed when it was made: it knew of it, and its ring leaves the target out. Ids are
+    // hashes, so motions cannot form a loop.
     const before = (m.poll.seen ?? [])
       .map((id) => motions.get(id))
-      .filter((x): x is Motion => !!x && x.poll.closes <= m.poll.ts && judge(x).passed);
+      .filter((x): x is Motion => !!x && !inRing(m, x.target) && judge(x).passed);
     const stands = standing(before, m);
     const gone = new Set(before.map((x) => x.target));
     const isIn = (k: string) => stands.has(k) && !gone.has(k);
