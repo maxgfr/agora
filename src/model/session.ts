@@ -192,7 +192,8 @@ export class GroupSession {
   private admitting = false;
   /** Wire ids of our anonymous events peers are not told of yet. */
   private readonly held = new Set<string>();
-  private readonly releases = new Set<ReturnType<typeof setTimeout>>();
+  /** When peers are told of those a relay has. */
+  private readonly releases = new Map<string, ReturnType<typeof setTimeout>>();
   private relaysUp = 0;
   private retry: ReturnType<typeof setInterval> | undefined;
   private moves: Move[] = [];
@@ -292,7 +293,7 @@ export class GroupSession {
     clearTimeout(this.syncTimer);
     clearTimeout(this.deadlineTimer);
     clearInterval(this.retry);
-    for (const r of this.releases) clearTimeout(r);
+    for (const r of this.releases.values()) clearTimeout(r);
     this.nostr?.close();
     this.swarm?.close();
   }
@@ -313,8 +314,8 @@ export class GroupSession {
     if (wire.length > 200_000 || !/^[A-Za-z0-9_-]+$/.test(wire)) return false;
     const id = await wireId(wire);
     if (this.wires.has(id)) {
-      // Ours, coming back from someone else: it is out.
-      if (fromNetwork && this.held.has(id)) this.release(id, false);
+      // Ours, coming back: it is out. Whoever is only connected to us still has to hear of it.
+      if (fromNetwork && this.held.has(id)) this.releaseLater(id);
       return false;
     }
     this.wires.set(id, wire);
@@ -770,12 +771,18 @@ export class GroupSession {
     const id = await wireId(wire);
     if (!this.record.unsent?.includes(id)) return;
     this.sent(id);
+    this.releaseLater(id);
+  }
+
+  /** It is out: whoever is connected to us hears of it after a while. */
+  private releaseLater(id: string): void {
+    if (this.closed || !this.held.has(id) || this.releases.has(id)) return;
     const delay = this.net.peerDelay?.() ?? 20_000 + Math.random() * 100_000;
-    const timer = setTimeout(() => {
-      this.releases.delete(timer);
-      this.release(id, true);
-    }, delay);
-    this.releases.add(timer);
+    this.releases.set(
+      id,
+      setTimeout(() => this.release(id), delay),
+    );
+    this.count();
   }
 
   private sent(id: string): void {
@@ -786,15 +793,20 @@ export class GroupSession {
   }
 
   /** What neither a relay nor a peer has. */
-  private count(): void {
-    this.waiting.value = (this.record.unsent ?? []).filter((id) => this.held.has(id)).length;
+  private stuck(): string[] {
+    return (this.record.unsent ?? []).filter((id) => this.held.has(id) && !this.releases.has(id));
   }
 
-  /** Peers may have it from now on (`tell`: they are told). No relay may have it yet. */
-  private release(id: string, tell: boolean): void {
+  private count(): void {
+    this.waiting.value = this.stuck().length;
+  }
+
+  /** Peers may have it from now on, and are told. No relay may have it yet. */
+  private release(id: string): void {
+    this.releases.delete(id);
     if (!this.held.delete(id)) return;
     this.count();
-    if (!tell || this.closed) return;
+    if (this.closed) return;
     const wire = this.wires.get(id);
     if (wire) this.swarm?.broadcast(wire);
   }
@@ -809,10 +821,11 @@ export class GroupSession {
 
   /**
    * The member would rather have their waiting votes out than unseen: the members connected to them
-   * get them, and can tell whose they are. They still go to a relay as soon as one takes them.
+   * get them, and can tell whose they are. They still go to a relay as soon as one takes them. What
+   * a relay has already is not part of it: peers hear of that later, from anyone.
    */
   sendToPeers(): void {
-    for (const id of [...this.held]) this.release(id, true);
+    for (const id of this.stuck()) this.release(id);
   }
 
   /**

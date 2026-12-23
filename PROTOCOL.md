@@ -327,6 +327,7 @@ before `AC3.` named an X25519 key and are refused):
   answers, each sealed with the link key. Over the data channel: `{have: [wireId]}`,
   `{want: [wireId]}`, `{wires: [sealed]}`, and new events are pushed as they come.
 - **Anonymous events** (`poll`, `vote`, `action`, `pledge`) of this device go to relays only. Once a
-  relay took one (`OK`), and 20 to 120 seconds later, peers may hear of it; until a relay does, it is
+  relay took one (`OK`), or once it comes back from someone else, and 20 to 120 seconds later, peers hear
+  of it; until a relay does, it is
   sent again whenever one comes online. With relays turned off, peers are the only way out and get
   it at once.

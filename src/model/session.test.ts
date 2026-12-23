@@ -607,6 +607,76 @@ test("a vote reaches relays before any peer, and waits for one", async () => {
   for (const d of [again, b, c]) d.s.close();
 }, 40_000);
 
+/** Ada, who has the test relay, and bob, who has none and is connected to her. */
+async function besideRelay(peerDelay: number) {
+  const bus = new MemoryBus();
+  const both: Partial<NetOptions> = {
+    factory: bus.factory(),
+    rtc: FakePC,
+    peerDelay: () => peerDelay,
+  };
+  const { record, genesis } = foundGroup({
+    name: "Beside",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "a",
+  });
+  const a = device(record, both);
+  await a.s.start();
+  await a.s.publish(genesis);
+  const inv = {
+    secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+    genesisId: record.genesisId,
+  };
+  const none: SignalConfig = {
+    nostr: { enabled: false, relays: [] },
+    torrent: { enabled: false, trackers: [] },
+  };
+  const b = device(joinRecord(inv, "b"), { ...both, signal: none });
+  await b.s.start();
+  await until(() => a.s.peers.value === 1 && !!b.s.view.value?.genesis, 10_000);
+  return { a, b, close: () => [a, b].forEach((d) => void d.s.close()) };
+}
+const lunch = () => ({
+  q: "Lunch?",
+  options: ["x", "y"],
+  multi: false,
+  closes: Date.now() + 60_000,
+});
+
+test("a vote that comes back from someone else still goes to who is only connected to us", async () => {
+  const w = await besideRelay(500);
+  await w.a.s.createPoll(lunch());
+  // Someone had it from the relay, and passes it on before ada's device does.
+  for (const wire of await w.a.store.wires(w.a.s.record.id)) await w.a.s.ingest(wire, true);
+  expect(w.b.s.view.value?.polls).toEqual([]);
+  await until(() => w.b.s.view.value?.polls.length === 1, 5000);
+  expect(w.a.s.waiting.value).toBe(0);
+  w.close();
+}, 20_000);
+
+test("only what no relay took is sent to peers when the member asks for it", async () => {
+  const w = await besideRelay(60_000);
+  await w.a.s.createPoll(lunch());
+  await until(() => !w.a.s.record.unsent && w.a.s.waiting.value === 0);
+  // From now on the relay takes nothing.
+  const { nostr } = w.a.s as unknown as { nostr: { send: () => void } };
+  nostr.send = () => {};
+  await w.a.s.createAction({
+    title: "Walk out",
+    details: "",
+    threshold: 1,
+    closes: Date.now() + 60_000,
+  });
+  expect(w.a.s.waiting.value).toBe(1);
+  w.a.s.sendToPeers();
+  await until(() => w.b.s.view.value?.actions.length === 1);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(w.b.s.view.value?.polls).toEqual([]);
+  w.close();
+}, 20_000);
+
 test("with every relay down, votes wait until the member says to send them to peers", async () => {
   const bus = new MemoryBus();
   const both: Partial<NetOptions> = { factory: bus.factory(), rtc: FakePC };
