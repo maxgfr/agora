@@ -47,6 +47,12 @@ export const MAX_OUT = 1024;
 export const MAX_PAST = 64;
 /** Under the second rules, one member's word is never enough once there are two. */
 export const MIN_VOUCHES = 2;
+/**
+ * Most vouches a new group may ask for. While it has fewer members, each of them names all of them in
+ * a vouch, and the admission holds every vouch: from 45 on it no longer fits in an event
+ * (`MAX_PLAINTEXT`), even before anyone is excluded. Groups made with more are still read.
+ */
+export const MAX_VOUCHES = 30;
 
 /**
  * A member's card, small enough for a QR code. The member's pqbox KEM public key (1,671 bytes)

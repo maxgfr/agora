@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { newIssuer, signBlinded, unblind } from "../crypto/blind";
 import { schnorrSign } from "../crypto/ristretto";
-import { boxKeyPair, groupKeys, keyId, pad } from "../crypto/seal";
+import { boxKeyPair, groupKeys, keyId, MAX_PLAINTEXT, pad } from "../crypto/seal";
 import { type Bytes, randomBytes, toB64u, utf8 } from "../lib/bytes";
 import {
   createAction,
@@ -26,6 +26,7 @@ import {
   eventId,
   MAX_KEY_BOXES,
   MAX_PAST,
+  MAX_VOUCHES,
   type Policy,
   type Poll,
   parseEvent,
@@ -563,4 +564,20 @@ describe("entry passwords", () => {
     expect(v.members.map((m) => m.name)).toEqual(["ada", "ann", "cy"]);
     expect(v.passBatches).toHaveLength(1);
   });
+});
+
+test("an admission with the most vouches a new group may ask for fits in an event", () => {
+  const g = groupKeys(randomBytes(32));
+  const me = newMe("zoe");
+  const some = (n: number, bytes: number) =>
+    Array.from({ length: n }, () => toB64u(randomBytes(bytes)));
+  const size = (members: number, motions: number) => {
+    const of = some(members, 32);
+    const seen = some(motions, 32);
+    // Everyone in a group one member short of the count vouches, and names everyone.
+    const vouches = of.map((by) => ({ by, sig: toB64u(randomBytes(64)), seen, of }));
+    return utf8(JSON.stringify(createAdmit(g, me, { vouches, seen }))).length;
+  };
+  expect(size(MAX_VOUCHES - 1, 16)).toBeLessThan(MAX_PLAINTEXT);
+  expect(size(44, 0)).toBeGreaterThan(MAX_PLAINTEXT);
 });

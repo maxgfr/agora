@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { createGroup, go } from "../../app/state";
-import { MAX_MEMBERS } from "../../model/events";
+import { MAX_VOUCHES } from "../../model/events";
 import { Link } from "../components/Link";
 import { NumberField } from "../components/NumberField";
 import { useDraft } from "../components/useDraft";
@@ -96,7 +96,7 @@ export function CreateGroup(): JSX.Element {
         {vouch && (
           <label class="field inline">
             <span>{t("vouchCount")}</span>
-            <NumberField min={1} max={MAX_MEMBERS} value={k} onChange={(n) => edit({ k: n })} />
+            <NumberField min={1} max={MAX_VOUCHES} value={k} onChange={(n) => edit({ k: n })} />
           </label>
         )}
         <label class="check">
