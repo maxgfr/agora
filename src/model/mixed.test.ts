@@ -156,6 +156,30 @@ describe("a moved group", () => {
     for (const n of ["dan", "eve"]) expect(titles(g.d(n))).toEqual(["before"]);
   });
 
+  test("takes effect again on devices that followed it before anyone had to witness it", async () => {
+    const g = await found("ada", { rules: 1 });
+    await g.join("bob", ["ada"]);
+    await g.d("ada").s.moveToSecondRules();
+    await g.sync();
+    await g.d("bob").s.maintain();
+    await g.sync();
+    // Everyone agreed: that version followed the move from here, and wrote it down.
+    const id = g.d("ada").s.pendingMove.value?.id as string;
+    expect(g.d("ada").s.pendingMove.value?.missing).toEqual([]);
+    for (const n of ["ada", "bob"]) {
+      g.d(n).s.record.rules = id;
+      await idle(await g.restart(n, "new"));
+      expect(g.d(n).s.doubt.value).toBe(true);
+    }
+    await g.settle();
+    for (const n of ["ada", "bob"]) {
+      expect(g.d(n).s.doubt.value).toBe(false);
+      expect(g.d(n).s.view.value?.rulesId).toBe(id);
+    }
+    await g.join("carol", ["ada", "bob"]);
+    everyone(g, "ada", "bob", "carol");
+  });
+
   test("waits for a device that is offline, and is the same for it when it comes back", async () => {
     const g = await found("ada", { app: "old", rules: 1 });
     for (const n of ["bob", "carol", "dan"]) await g.join(n, ["ada"], "old");

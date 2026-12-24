@@ -559,8 +559,16 @@ export class GroupSession {
   private moveStep(
     view: GroupView,
   ): { agree: string } | { witness: string } | "propose" | undefined {
-    if (view.rules === 2 || !view.me || this.doubt.value) return undefined;
+    if (view.rules === 2 || !view.me) return undefined;
     const me = this.me.card.key;
+    if (this.doubt.value) {
+      // A version of the app followed a move as soon as everyone had agreed to it, and nobody said
+      // they saw it. This device was one of them, and followed it: it says so now.
+      const was = this.moves.find((m) => m.id === this.record.rules);
+      return was?.agreed.has(me) && was.missing.length === 0 && !was.witnessed.has(me)
+        ? { witness: was.id }
+        : undefined;
+    }
     const founder = view.genesis?.founder.key ?? me;
     const last = this.lastMove(() => true);
     const fits = !!last && this.matches(view, last.ev);
@@ -1200,6 +1208,12 @@ export class GroupSession {
     const view = this.view.value;
     if (!view?.me || this.closed) return;
     if (!view.mayRekey) return;
+    // Before any key: until its move is in force again, this device may take someone out for a member.
+    const owed = this.doubt.value ? this.moveStep(this.refresh()) : undefined;
+    if (owed && owed !== "propose" && "witness" in owed) {
+      await this.publish(createWitness(this.g, this.me, owed.witness));
+      return;
+    }
     if (view.needsRekey) await this.rekey(view);
     else {
       const lacking = new Set([...view.needsGrant.map((m) => m.key), ...view.needsPast.keys()]);

@@ -262,7 +262,8 @@ Only the group's founder can propose, and everyone's device decides:
    `witness` of it, unless she proposed another since; then the other members' devices do. Each does so only
    if it still holds the very same members and exclusions. The move takes effect once more than half of the
    list did. An agreement that arrives after the founder replaced the proposal changes nothing, and
-   neither does a founder who keeps her `witness` for the day she is excluded. From then
+   neither does a founder who keeps her `witness` for the day she is excluded. A device that already
+   followed the move, with a version of the app that did not ask for a `witness`, publishes its own at once. From then
    on nothing under the first rules changes the roster: an older motion that had not taken effect is
    judged by rule 4, an older admission by rule 2. Polls, votes, actions and keys are read as before.
 4. If the members change before that, the founder's device proposes again, with `replaces`. Vouches of the
