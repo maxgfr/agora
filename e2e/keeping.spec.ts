@@ -436,3 +436,21 @@ test("a tab taken over while it unlocks does not write its older groups back", a
   await expect(ada.page.getByTestId("groups")).toHaveCount(0);
   await close(ada);
 });
+
+test("the group joined is the one of the last invitation opened", async ({ browser }) => {
+  const ada = await person(browser, "Ada");
+  const bob = await person(browser, "Bob");
+  await open(ada);
+  const first = await found(ada, "Chess");
+  await open(ada);
+  const second = await found(ada, "Choir");
+  await open(bob, first);
+  await bob.page.getByTestId("join-name").fill("Bob");
+  await bob.page.getByRole("button", { name: "Scan", exact: true }).click();
+  await bob.page.getByTestId("scan-input").fill(`${BASE}/${second}`);
+  await bob.page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(bob.page.getByTestId("join-name")).toHaveValue("Bob");
+  await bob.page.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(bob.page.getByTestId("group-name")).toHaveText("Choir");
+  await close(ada, bob);
+});

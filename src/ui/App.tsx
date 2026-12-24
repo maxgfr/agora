@@ -19,7 +19,7 @@ function Screen(): JSX.Element {
       return <CreateGroup />;
     case "join":
       return (
-        <Join key={r.invite ? "invite" : "paste"} {...(r.invite ? { invite: r.invite } : {})} />
+        <Join key={r.invite?.genesisId ?? "paste"} {...(r.invite ? { invite: r.invite } : {})} />
       );
     case "group":
       return (
