@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { withTimeout } from "./store";
+import { IdbStore, withTimeout } from "./store";
 
 test("a storage call that never answers fails after its deadline instead of hanging", async () => {
   const never = new Promise<number>(() => {});
@@ -8,4 +8,41 @@ test("a storage call that never answers fails after its deadline instead of hang
   expect(Date.now() - started).toBeLessThan(500);
   await expect(withTimeout(Promise.resolve(7), 50, "read")).resolves.toBe(7);
   await expect(withTimeout(Promise.reject(new Error("boom")), 50, "read")).rejects.toThrow("boom");
+});
+
+test("events a write lost are written by the next one, unless their group was left", async () => {
+  const store = new IdbStore();
+  let errors = 0;
+  store.onError = () => errors++;
+  const written: string[] = [];
+  let fail = true;
+  // The database itself, which bun has not: what one transaction puts in it.
+  (store as unknown as { run: unknown }).run = async (
+    _stores: unknown,
+    _mode: unknown,
+    fn: (tx: unknown) => Promise<unknown>,
+  ) => {
+    if (fail) throw new Error("write: storage did not answer");
+    const table = {
+      put: (v: { id: string }) => written.push(v.id),
+      index: () => ({
+        getAllKeys: () => {
+          const r = { result: [] } as unknown as IDBRequest;
+          queueMicrotask(() => r.onsuccess?.(new Event("success")));
+          return r;
+        },
+      }),
+    };
+    return fn({ objectStore: () => table });
+  };
+  await store.addWire("g", "vote", "…");
+  await store.addWire("left", "other", "…");
+  await store.flush();
+  expect(errors).toBe(1);
+  expect(written).toEqual([]);
+  await store.forget("left").catch(() => {});
+  fail = false;
+  await store.addWire("g", "later", "…");
+  await store.flush();
+  expect(written).toEqual(["vote", "later"]);
 });

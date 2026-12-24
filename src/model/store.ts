@@ -110,7 +110,7 @@ export class IdbStore implements Store {
   private db: Promise<IDBDatabase> | null = null;
   private queue: { store: "wires" | "verdicts"; value: Record<string, unknown> }[] = [];
   private flushing: ReturnType<typeof setTimeout> | undefined;
-  /** Called when a write is lost (the screen shows that storage failed). */
+  /** Called when a write fails (the screen shows that storage failed). */
   onError?: (err: unknown) => void;
 
   private open(): Promise<IDBDatabase> {
@@ -207,6 +207,8 @@ export class IdbStore implements Store {
       "readwrite",
       async (tx) => {
         tx.objectStore("profile").put(blob, "me");
+      // Kept for the next write: relays are not asked again for what this device was sent.
+      this.queue = [...batch, ...this.queue];
       },
       "save",
     );
@@ -259,5 +261,6 @@ export class IdbStore implements Store {
     db?.close();
     this.db = null;
     await withTimeout(req(indexedDB.deleteDatabase(DB)), IDB_TIMEOUT_MS, "wipe");
+    this.queue = this.queue.filter((w) => w.value.g !== g);
   }
 }
