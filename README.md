@@ -3,6 +3,8 @@
 Polls and collective actions for a group, end-to-end encrypted: **one real person, one vote,
 and nobody knows who voted what.** No account, no server of ours.
 
+[![Demo: neighbours vote on their own phones, nobody sees who voted what, then enough of them commit to act](docs/demo.webp)](https://agora.maxgfr.fr/)
+
 **[Open agora in your browser](https://agora.maxgfr.fr/)** ·
 [Protocol](PROTOCOL.md) · [Security model](SECURITY.md)
 
