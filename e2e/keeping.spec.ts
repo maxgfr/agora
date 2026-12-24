@@ -454,3 +454,27 @@ test("the group joined is the one of the last invitation opened", async ({ brows
   await expect(bob.page.getByTestId("group-name")).toHaveText("Choir");
   await close(ada, bob);
 });
+
+test("a threshold that a newcomer makes possible is the one published", async ({ browser }) => {
+  const ada = await person(browser, "Ada");
+  const bob = await person(browser, "Bob");
+  await open(ada);
+  const fragment = await found(ada, "Club", { tickets: true });
+  await ada.page.getByTestId("make-passwords").click();
+  const password = await text(ada, "password");
+  await open(bob, fragment);
+  await bob.page.getByRole("button", { name: "Join", exact: true }).click();
+  await bob.page.getByTestId("delay-admit").uncheck();
+
+  await tab(ada, "Actions");
+  await ada.page.getByRole("button", { name: "+ New action" }).click();
+  await ada.page.getByTestId("action-title").fill("Walk out");
+  await ada.page.getByTestId("action-threshold").fill("2");
+  await bob.page.getByTestId("entry-password").fill(password);
+  await bob.page.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(ada.page.getByTestId("action-threshold")).toHaveAttribute("max", "2");
+  await expect(ada.page.getByTestId("action-threshold")).toHaveValue("2");
+  await ada.page.getByRole("button", { name: "Publish" }).click();
+  await expect(ada.page.getByTestId("pledged")).toContainText("2");
+  await close(ada, bob);
+});

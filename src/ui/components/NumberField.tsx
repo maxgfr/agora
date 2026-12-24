@@ -4,7 +4,7 @@
  * send the form until the number fits.
  */
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 
 export function NumberField(props: {
   value: number;
@@ -14,6 +14,13 @@ export function NumberField(props: {
   testId?: string;
 }): JSX.Element {
   const [text, setText] = useState(String(props.value));
+  const take = (raw: string) => {
+    const n = Number(raw);
+    if (raw.trim() && Number.isInteger(n) && n >= props.min && n <= props.max && n !== props.value)
+      props.onChange(n);
+  };
+  // What is typed may fit from now on: it is what the form sends.
+  useEffect(() => take(text), [props.min, props.max]);
   return (
     <input
       type="number"
@@ -25,11 +32,8 @@ export function NumberField(props: {
       value={text}
       data-testid={props.testId}
       onInput={(e) => {
-        const raw = e.currentTarget.value;
-        setText(raw);
-        const n = Number(raw);
-        if (raw.trim() && Number.isInteger(n) && n >= props.min && n <= props.max)
-          props.onChange(n);
+        setText(e.currentTarget.value);
+        take(e.currentTarget.value);
       }}
     />
   );
