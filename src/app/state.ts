@@ -324,6 +324,7 @@ export async function boot(): Promise<void> {
       return;
     }
     const blob = await store.loadProfile();
+    if (takenOver()) return;
     // What the stored profile is decides, not the flag: a reload between writing the profile
     // and updating the flag must neither show a plain profile as locked nor, worse, read a
     // locked one as empty (and then save that emptiness over it).
@@ -378,7 +379,11 @@ function setFlag(on: boolean): void {
   }
 }
 
+/** Another tab took the profile, maybe while this one was waiting for the storage or a key. */
+const takenOver = (): boolean => phase.value === "elsewhere";
+
 function open(profile: Profile): void {
+  if (takenOver()) return;
   groups.value = profile.groups;
   ringCheck = ringChecker();
   // Sessions load and sync in the background: the screens show them as they fill in.

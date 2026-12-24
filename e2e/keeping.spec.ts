@@ -387,3 +387,52 @@ test("at 360 px, nothing people write makes a page scroll sideways", async ({ br
   expect(await width(ada.page)).toBeLessThanOrEqual(360);
   await close(ada);
 });
+
+test("a tab taken over while it unlocks does not write its older groups back", async ({
+  browser,
+}) => {
+  const ada = await person(browser, "Ada");
+  // The page derives the key itself, when this test says so.
+  await ada.ctx.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const w = window as { held?: (() => void) | null };
+      const send = () => (post as (...a: unknown[]) => void).apply(this, args);
+      if (w.held === null && (args[0] as { kind?: string }).kind === "argon2") w.held = send;
+      else send();
+    } as typeof post;
+  });
+  await open(ada);
+  await found(ada, "First club");
+  await ada.page.getByRole("link", { name: "Settings" }).click();
+  await ada.page.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
+  await ada.page.getByLabel("Repeat it").fill("correct horse battery");
+  await ada.page.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(ada.page.getByText("Lock on.")).toBeVisible();
+
+  const unlock = async (page: Page) => {
+    await page.getByLabel("Passphrase").fill("correct horse battery");
+    await page.getByRole("button", { name: "Unlock" }).click();
+  };
+  await open(ada);
+  await ada.page.evaluate(() => {
+    (window as { held?: (() => void) | null }).held = null;
+  });
+  await unlock(ada.page);
+  await ada.page.waitForFunction(() => !!(window as { held?: unknown }).held);
+  const second = await ada.ctx.newPage();
+  await second.goto(`${BASE}/?nosw`);
+  await expect(
+    ada.page.getByRole("heading", { name: "agora is open in another tab" }),
+  ).toBeVisible();
+  await unlock(second);
+  await expect(second.getByTestId("groups")).toContainText("First club");
+
+  await ada.page.evaluate(() => (window as unknown as { held: () => void }).held());
+  await ada.page.waitForTimeout(3000);
+  await expect(
+    ada.page.getByRole("heading", { name: "agora is open in another tab" }),
+  ).toBeVisible();
+  await expect(ada.page.getByTestId("groups")).toHaveCount(0);
+  await close(ada);
+});
