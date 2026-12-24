@@ -727,3 +727,33 @@ test("with every relay down, votes wait until the member says to send them to pe
   expect(a.s.record.unsent).toHaveLength(2);
   for (const d of [a, b]) d.s.close();
 }, 20_000);
+
+test("a device that cannot read what it stored asks the relays for all of it", async () => {
+  const { record, genesis } = foundGroup({
+    name: "Old club",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "a",
+  });
+  const a = device(record);
+  await a.s.start();
+  await a.s.publish(genesis);
+  const [wire] = await a.store.wires(record.id);
+  await until(() => server.relay.stored.some((e) => e.content === wire));
+  a.s.close();
+  // All of it is a month old, and the device was up to date yesterday.
+  for (const e of server.relay.stored) e.created_at -= 30 * 86_400;
+  const store = new MemoryStore();
+  store.wires = () => Promise.reject(new Error("events: storage did not answer"));
+  const s = new GroupSession(
+    { ...a.s.record, syncedAt: Math.floor(Date.now() / 1000) - 86_400 },
+    store,
+    { signal: relayOnly, iceServers: [], rtc: FakePC },
+    { onRecord: () => {} },
+  );
+  await s.start();
+  expect(s.storageFailed.value).toBe(true);
+  await until(() => s.view.value?.genesis?.name === "Old club", 3000);
+  s.close();
+}, 20_000);

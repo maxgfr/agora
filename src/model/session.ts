@@ -244,7 +244,9 @@ export class GroupSession {
     const topic = this.g.topic;
     const cfg = this.net.signal;
     if (cfg.nostr.enabled && cfg.nostr.relays.length > 0) {
-      const since = this.record.syncedAt ? Math.max(0, this.record.syncedAt - 2 * 86_400) : 0;
+      // What could not be read here has to come from the relays, however old.
+      const known = this.storageFailed.value ? undefined : this.record.syncedAt;
+      const since = known ? Math.max(0, known - 2 * 86_400) : 0;
       this.nostr = new NostrTransport(
         cfg.nostr.relays,
         {
