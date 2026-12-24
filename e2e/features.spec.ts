@@ -119,6 +119,24 @@ test("language switch, kept across reloads", async ({ browser }) => {
   await close(ada);
 });
 
+test("the French page opens the app in French for that visit, and a language picked there wins", async ({
+  page,
+}) => {
+  const html = page.locator("html");
+  await page.goto(`${BASE}/about/fr/index.html`);
+  await page.getByRole("link", { name: "Ouvrir agora" }).click();
+  await expect(html).toHaveAttribute("lang", "fr");
+  expect(await page.evaluate(() => localStorage.getItem("agora.lang"))).toBeNull();
+  await page.goto(`${BASE}/?lang=fr&kept=1`);
+  await expect(html).toHaveAttribute("lang", "fr");
+  await page.getByRole("button", { name: "Langue" }).click();
+  await expect(page).toHaveURL(/\?kept=1/);
+  await page.reload();
+  await expect(html).toHaveAttribute("lang", "en");
+  await page.goto(`${BASE}/?lang=xx`);
+  await expect(html).toHaveAttribute("lang", "en");
+});
+
 test("a French browser opens in English; French once picked stays", async ({ browser }) => {
   const ctx = await browser.newContext({ locale: "fr-FR" });
   const page = await ctx.newPage();
