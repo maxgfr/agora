@@ -5,7 +5,7 @@
  * relay at all (peer to peer only).
  */
 import { expect, type Page, test } from "@playwright/test";
-import { close, found, HOST, open, type Person, person, tab, text } from "./helpers";
+import { BASE, close, found, HOST, open, type Person, person, tab, text } from "./helpers";
 
 const nav = (p: Person, name: string) =>
   p.page.getByRole("navigation").getByRole("link", { name, exact: true });
@@ -117,6 +117,18 @@ test("language switch, kept across reloads", async ({ browser }) => {
   await expect(ada.page.getByRole("link", { name: "Créer un groupe" })).toBeVisible();
   await expect(ada.page.locator("html")).toHaveAttribute("lang", "fr");
   await close(ada);
+});
+
+test("a French browser opens in English; French once picked stays", async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: "fr-FR" });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/?nosw`);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  expect(await page.evaluate(() => localStorage.getItem("agora.lang"))).toBeNull();
+  await page.getByRole("button", { name: "Language" }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await ctx.close();
 });
 
 test("multiple choice, a withdrawn pledge, an ignored request, leaving", async ({ browser }) => {
