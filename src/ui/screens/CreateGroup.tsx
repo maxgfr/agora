@@ -117,7 +117,7 @@ export function CreateGroup(): JSX.Element {
           {error}
         </p>
       )}
-      <button type="submit" class="btn btn-primary btn-large" disabled={busy}>
+      <button type="submit" class="btn btn-primary btn-large" disabled={busy || !name.trim()}>
         {t("create")}
       </button>
     </form>

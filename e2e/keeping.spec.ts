@@ -478,3 +478,16 @@ test("a threshold that a newcomer makes possible is the one published", async ({
   await expect(ada.page.getByTestId("pledged")).toContainText("2");
   await close(ada, bob);
 });
+
+test("a group is not made with a name of spaces", async ({ browser }) => {
+  const ada = await person(browser, "Ada");
+  await open(ada);
+  await ada.page.getByRole("link", { name: "Create a group" }).click();
+  await ada.page.getByLabel("Group name").fill("   ");
+  await ada.page.getByLabel("Your pseudonym in the group").fill("Ada");
+  await expect(ada.page.getByRole("button", { name: "Create the group" })).toBeDisabled();
+  await ada.page.getByLabel("Group name").fill(" Club ");
+  await ada.page.getByRole("button", { name: "Create the group" }).click();
+  await expect(ada.page.getByTestId("group-name")).toHaveText("Club");
+  await close(ada);
+});
