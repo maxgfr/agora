@@ -105,6 +105,8 @@ export interface GroupRecord {
   heard?: string[];
   /** Our anonymous events no relay has taken yet (wire ids), sent again until one does. */
   unsent?: string[];
+  /** The same for what we sign by name; peers have those at once. */
+  unsentNamed?: string[];
 }
 
 /** A newcomer who asked us, by name, to vouch for them (checked: they hold the card's key). */
@@ -145,6 +147,8 @@ export interface PendingMove {
 const MIN_DELAY = 1000;
 /** How often what no relay took yet is sent again. */
 const RETRY_MS = 60_000;
+/** How long an event signed by name may be on its way to a relay (it waits 30 s for one to be up). */
+const RESEND_MS = 30_000;
 /** While a group is small, how long a member waits for the person they let in to show up. */
 const PENDING_VOUCH_MS = 10 * 60_000;
 /** Events whose author must not show: relays get them first (see `publish`). */
@@ -196,6 +200,8 @@ export class GroupSession {
   private readonly held = new Set<string>();
   /** When peers are told of those a relay has. */
   private readonly releases = new Map<string, ReturnType<typeof setTimeout>>();
+  /** When those signed by name last went to the relays. */
+  private readonly sentAt = new Map<string, number>();
   private relaysUp = 0;
   private retry: ReturnType<typeof setInterval> | undefined;
   private moves: Move[] = [];
@@ -805,6 +811,9 @@ export class GroupSession {
       this.held.add(id);
       this.updateRecord({ unsent: [...(this.record.unsent ?? []), id] });
       this.count();
+    } else if (this.nostr) {
+      this.updateRecord({ unsentNamed: [...(this.record.unsentNamed ?? []), id] });
+      this.sentAt.set(id, Date.now());
     }
     await this.ingest(wire, false);
     // Out first, then kept: neither the network nor the storage waits on the other.
@@ -820,6 +829,12 @@ export class GroupSession {
   /** A relay took one of our events: peers may hear of it, but not right away. */
   private async accepted(wire: string): Promise<void> {
     const id = await wireId(wire);
+    const named = this.record.unsentNamed;
+    if (named?.includes(id)) {
+      const rest = named.filter((x) => x !== id);
+      this.updateRecord({ unsentNamed: rest.length ? rest : undefined });
+      this.sentAt.delete(id);
+    }
     if (!this.record.unsent?.includes(id)) return;
     this.sent(id);
     this.releaseLater(id);
@@ -867,6 +882,14 @@ export class GroupSession {
     for (const id of this.record.unsent ?? []) {
       const wire = this.wires.get(id);
       if (wire) this.nostr?.send(this.g.topic, wire);
+    }
+    const now = Date.now();
+    for (const id of this.record.unsentNamed ?? []) {
+      const wire = this.wires.get(id);
+      // On its way still: relays come online one after the other.
+      if (!wire || now - (this.sentAt.get(id) ?? 0) < RESEND_MS) continue;
+      this.sentAt.set(id, now);
+      this.nostr?.send(this.g.topic, wire);
     }
   }
 

@@ -728,6 +728,43 @@ test("with every relay down, votes wait until the member says to send them to pe
   for (const d of [a, b]) d.s.close();
 }, 20_000);
 
+test("what was signed by name with no network reaches the relay later, even after a reload", async () => {
+  const { record, genesis } = foundGroup({
+    name: "In the basement",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "a",
+  });
+  const down: SignalConfig = {
+    ...relayOnly,
+    nostr: { enabled: true, relays: ["ws://localhost:1"] },
+  };
+  const a = device(record, { signal: down });
+  await a.s.start();
+  await a.s.publish(genesis);
+  // Nothing of it is a vote waiting for a relay.
+  expect(a.s.waiting.value).toBe(0);
+  a.s.close();
+  const inv = {
+    secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+    genesisId: record.genesisId,
+  };
+  const again = device(a.s.record);
+  for (const w of await a.store.wires(record.id)) await again.store.addWire(record.id, w, w);
+  await again.s.start();
+  await until(() => again.s.relays.value?.state === "online");
+  await new Promise((r) => setTimeout(r, 300));
+  // The relay has it: it is not sent again.
+  expect(again.s.record.unsentNamed).toBeUndefined();
+  again.s.close();
+  // Ada is gone: whoever opens her invitation has the group from the relay.
+  const b = device(joinRecord(inv, "b"));
+  await b.s.start();
+  await until(() => b.s.view.value?.genesis?.name === "In the basement");
+  b.s.close();
+}, 20_000);
+
 test("a device that cannot read what it stored asks the relays for all of it", async () => {
   const { record, genesis } = foundGroup({
     name: "Old club",
