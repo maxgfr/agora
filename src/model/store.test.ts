@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { IdbStore, withTimeout } from "./store";
+import { IDB_TIMEOUT_MS, IdbStore, withTimeout } from "./store";
 
 test("a storage call that never answers fails after its deadline instead of hanging", async () => {
   const never = new Promise<number>(() => {});
@@ -46,3 +46,29 @@ test("events a write lost are written by the next one, unless their group was le
   await store.flush();
   expect(written).toEqual(["vote", "later"]);
 });
+
+test(
+  "a write that took too long is called off, not made later",
+  async () => {
+    let aborted = 0;
+    const tx = { abort: () => aborted++, objectStore: () => ({ put: () => {} }) };
+    const g = globalThis as { indexedDB?: unknown };
+    const had = g.indexedDB;
+    g.indexedDB = {
+      open: () => {
+        const r = { result: { transaction: () => tx } } as unknown as IDBOpenDBRequest;
+        queueMicrotask(() => r.onsuccess?.(new Event("success")));
+        return r;
+      },
+    };
+    try {
+      await expect(new IdbStore().saveProfile(new Uint8Array([1]))).rejects.toThrow(
+        "save: storage did not answer",
+      );
+      expect(aborted).toBe(1);
+    } finally {
+      g.indexedDB = had;
+    }
+  },
+  IDB_TIMEOUT_MS + 5000,
+);

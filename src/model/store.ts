@@ -143,25 +143,44 @@ export class IdbStore implements Store {
     return this.db;
   }
 
-  /** Runs `fn` in a transaction, with a deadline; retries once on a connection found closed. */
+  /**
+   * Runs `fn` in a transaction, with a deadline; retries once on a connection found closed. With
+   * `undo`, what is reported as failed is called off: a slow write must not be made after all.
+   */
   private async run<T>(
     stores: string | string[],
     mode: IDBTransactionMode,
     fn: (tx: IDBTransaction) => Promise<T>,
     what: string,
+    undo = false,
   ): Promise<T> {
     const attempt = async () => {
-      const db = await this.open();
-      const tx = db.transaction(stores, mode);
-      const [result] = await Promise.all([fn(tx), done(tx)]);
-      return result;
+      let over = false;
+      let tx: IDBTransaction | undefined;
+      const work = async () => {
+        const db = await this.open();
+        if (over) throw new Error(`${what}: called off`);
+        tx = db.transaction(stores, mode);
+        const [result] = await Promise.all([fn(tx), done(tx)]);
+        return result;
+      };
+      try {
+        return await withTimeout(work(), IDB_TIMEOUT_MS, what);
+      } catch (err) {
+        over = undo;
+        try {
+          if (undo) tx?.abort();
+        } catch {
+          // it had ended already
+        }
+        throw err;
+      }
     };
     try {
-      return await withTimeout(attempt(), IDB_TIMEOUT_MS, what);
+      return await attempt();
     } catch (err) {
       this.db = null;
-      if (err instanceof DOMException && err.name === "InvalidStateError")
-        return withTimeout(attempt(), IDB_TIMEOUT_MS, what);
+      if (err instanceof DOMException && err.name === "InvalidStateError") return attempt();
       throw err;
     }
   }
@@ -188,6 +207,8 @@ export class IdbStore implements Store {
         "write",
       );
     } catch (err) {
+      // Kept for the next write: relays are not asked again for what this device was sent.
+      this.queue = [...batch, ...this.queue];
       this.onError?.(err);
     }
   }
@@ -207,10 +228,9 @@ export class IdbStore implements Store {
       "readwrite",
       async (tx) => {
         tx.objectStore("profile").put(blob, "me");
-      // Kept for the next write: relays are not asked again for what this device was sent.
-      this.queue = [...batch, ...this.queue];
       },
       "save",
+      true,
     );
   }
   async wires(g: string) {
@@ -241,6 +261,7 @@ export class IdbStore implements Store {
   }
   async forget(g: string) {
     await this.flush();
+    this.queue = this.queue.filter((w) => w.value.g !== g);
     await this.run(
       ["wires", "verdicts"],
       "readwrite",
@@ -261,6 +282,5 @@ export class IdbStore implements Store {
     db?.close();
     this.db = null;
     await withTimeout(req(indexedDB.deleteDatabase(DB)), IDB_TIMEOUT_MS, "wipe");
-    this.queue = this.queue.filter((w) => w.value.g !== g);
   }
 }
