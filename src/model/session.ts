@@ -93,6 +93,8 @@ export interface GroupRecord {
   dismissed?: string[];
   /** Our admission, ready, published at `at` (a delay unlinks it from the ticket's signing). */
   pendingAdmit?: { at: number; event: string };
+  /** This record came from another device of ours: none is published before (see ./kept-merge.ts). */
+  admitAfter?: number;
   joinedAt: number;
   /** When this device last had the relays' history (seconds), to ask only for what is newer. */
   syncedAt?: number;
@@ -107,6 +109,8 @@ export interface GroupRecord {
   unsent?: string[];
   /** The same for what we sign by name; peers have those at once. */
   unsentNamed?: string[];
+  /** Those of another member this device was before: only the network may bring them back. */
+  dropped?: string[];
 }
 
 /** A newcomer who asked us, by name, to vouch for them (checked: they hold the card's key). */
@@ -263,10 +267,14 @@ export class GroupSession {
             const up = s.endpoints.filter((e) => e.state === "online").length;
             if (up > this.relaysUp) this.resend();
             this.relaysUp = up;
-            if (s.state === "online" && !this.syncTimer) {
+            if (s.state !== "online") {
+              clearTimeout(this.syncTimer);
+              this.syncTimer = undefined;
+            } else if (!this.syncTimer) {
               // Online for a minute: whatever is older is held.
               this.syncTimer = setTimeout(() => {
                 this.updateRecord({ syncedAt: Math.floor(Date.now() / 1000) - 120 });
+                this.schedule(); // what waited for it (`tooSoon`)
               }, 60_000);
             }
           },
@@ -328,6 +336,11 @@ export class GroupSession {
   async ingest(wire: string, fromNetwork: boolean): Promise<boolean> {
     if (wire.length > 200_000 || !/^[A-Za-z0-9_-]+$/.test(wire)) return false;
     const id = await wireId(wire);
+    const { dropped } = this.record;
+    if (dropped?.includes(id)) {
+      if (!fromNetwork) return false;
+      this.updateRecord({ dropped: dropped.filter((x) => x !== id) }); // it did get out
+    }
     if (this.wires.has(id)) {
       // Ours, coming back: it is out. Whoever is only connected to us still has to hear of it.
       if (fromNetwork && this.held.has(id)) this.releaseLater(id);
@@ -699,7 +712,7 @@ export class GroupSession {
         ? list.filter((v) => v.of?.join() === roster).length >= need
         : list.length >= need &&
           list.filter((v) => !v.auto).length >= Math.min(need, view.policy?.vouches ?? 0);
-    if (need > 0 && ready && !this.record.pendingAdmit && !this.admitted(list))
+    if (need > 0 && ready && !this.record.pendingAdmit && !this.admitted(list) && !this.tooSoon())
       void this.admitWithVouches();
   }
 
@@ -803,7 +816,7 @@ export class GroupSession {
     if (!CONTROL.has(ev.t)) await this.ensureKey();
     const view = this.view.value;
     const key = CONTROL.has(ev.t) || !view ? this.g.linkKey : view.writeKey;
-    const wire = toB64u(seal(key, this.g.groupId, utf8(JSON.stringify(ev))));
+    const wire = sealEvent(key, this.g.groupId, ev);
     const id = await wireId(wire);
     const evId = eventId(ev);
     // Ours: no need to spend a ring check on it, and it shows at once.
@@ -1064,15 +1077,25 @@ export class GroupSession {
     this.scheduleAdmit();
   }
 
+  /**
+   * Whether we may be admitted already, and hear of it only now: what is stored is not all read, or
+   * this device was restored from a backup and has not had the relays' history.
+   */
+  private tooSoon(): boolean {
+    const { admitAfter, syncedAt } = this.record;
+    if (this.closed || !this.loaded) return true;
+    return !!admitAfter && !syncedAt && !!this.nostr && !this.view.value?.me;
+  }
+
   private scheduleAdmit(): void {
     clearTimeout(this.admitTimer);
     const p = this.record.pendingAdmit;
-    if (!p) return;
+    if (!p || this.tooSoon()) return;
     this.admitTimer = setTimeout(
       async () => {
         await this.publishPending(p.at);
       },
-      Math.max(0, p.at - Date.now()),
+      Math.max(0, p.at - Date.now(), (this.record.admitAfter ?? 0) - Date.now()),
     );
   }
 
@@ -1087,7 +1110,12 @@ export class GroupSession {
   private async publishPending(at: number): Promise<void> {
     const p = this.record.pendingAdmit;
     const held = p && parseEvent(JSON.parse(p.event));
-    if (held?.t !== "admit" || this.doubt.value || this.admitting) return;
+    if (held?.t !== "admit" || this.doubt.value || this.admitting || this.closed) return;
+    // Published by another device of ours, or before this one was restored.
+    if (this.view.value?.me) {
+      this.updateRecord({ pendingAdmit: undefined, admitAfter: undefined });
+      return;
+    }
     this.admitting = true;
     try {
       await this.publishAdmission(held, at);
@@ -1110,7 +1138,7 @@ export class GroupSession {
       at,
     );
     await this.publish(ev);
-    this.updateRecord({ pendingAdmit: undefined });
+    this.updateRecord({ pendingAdmit: undefined, admitAfter: undefined });
   }
 
   /** Organizer side: signs a blinded request with this device's organizer key. */
@@ -1330,6 +1358,25 @@ export class GroupSession {
 
 // ---------------------------------------------------------------------------
 // New groups
+
+const sealEvent = (key: Uint8Array, groupId: Uint8Array, ev: AgoraEvent): string =>
+  toB64u(seal(key, groupId, utf8(JSON.stringify(ev))));
+
+/**
+ * A new group's first event, put with what is stored before the group is: whatever becomes of this
+ * tab, no device holds the group without it. Its session sends it (`unsentNamed`).
+ */
+export async function withGenesis(
+  record: GroupRecord,
+  genesis: Genesis,
+  store: Store,
+): Promise<GroupRecord> {
+  const g = groupKeys(fromB64u(record.secret));
+  const wire = sealEvent(g.linkKey, g.groupId, genesis);
+  const id = await wireId(wire);
+  await store.addWire(record.id, id, wire);
+  return { ...record, unsentNamed: [id] };
+}
 
 /** A new group: its record (founder's keys, organizer key if asked) and its genesis event. */
 export function foundGroup(opts: {

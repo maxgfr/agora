@@ -13,6 +13,7 @@
 | The organizer cannot link a ticket to a vote               | An entry password is proven with a ring signature over its whole batch: the organizer, who knows whom they gave which password, cannot tell which one was used. A scanned ticket is a blind BLS signature: the organizer never sees the member key it certifies. Either way the admission is published after a random delay.                                                                                                                                                                                                                                   |
 | Excluded members lose access                               | An exclusion removes the key from future rings and is followed by a new group key boxed to the remaining members only. It takes more than half of the members, whatever ring the motion's author chose, and fixes the roster: nothing dated from before brings the person back.                                                                                                                                                                                                                                                                                |
 | Keys at rest                                               | Optional passphrase lock of the profile on the device: pqbox derives a key from the passphrase with Argon2id at pqbox's default costs (64 MiB, 3 passes, 1 lane, run in a worker), then encrypts with pqbox AEAD (XChaCha20-Poly1305). The costs are fixed by the lock's format version (raising them means a new version), never read from the stored data. A poll, an action or a group still being typed is kept in the tab's `sessionStorage` until it is sent or cancelled, never while the lock is on; a choice picked and not sent yet stays in memory. |
+| Backup and sync                                            | Off until set up. What leaves the device is one file that [localkeep](https://github.com/maxgfr/localkeep) sealed with pqbox (XChaCha20-Poly1305) under a random key which only the setup code holds; a backup file is sealed under a passphrase of 12 characters or more (Argon2id), and is never made without one. Where the storage is and its token are sealed on the device by a key kept in the profile, so the passphrase lock covers them.                                                                                                             |
 | The page itself                                            | Strict CSP (`script-src 'self'`, no inline script or style), Trusted Types, frame busting, a service worker that checks the SHA-256 of every cached file.                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## What it does not protect
@@ -106,6 +107,34 @@
 - **Group size.** Rings are capped at 256 members; a vote then takes about 22 KiB on a relay (see "Sizes" in PROTOCOL.md).
 - **Browser history** holds the screens visited (`#/g/<group id>/polls/<poll id>`): ids, never
   the group secret, which leaves the address bar as soon as an invitation is opened.
+- **Who has your backup and its key is you.** The setup code of the sync, or a backup file with its
+  passphrase, gives your keys to every group: it lets someone read them and vote in your place. Show
+  the code to your own devices only, and make the passphrase long. It cannot be taken back: a storage
+  with a history (a Git repository) keeps the earlier sealed files too. If one leaked, ask each group
+  to let you in again under a new key and to exclude the former one.
+- **What the backup says, and does not.** It holds your groups, your keys and an organizer's unused
+  passwords, not the groups' names, polls and votes: those come back from the relays and the other
+  members, or not at all. It never holds which anonymous events are yours. A vote or a commitment
+  changes nothing in it and sends nothing to the storage.
+- **Two members of one group on two devices** become one when they are linked: the first who joined.
+  A vote the other had cast and that no relay had taken yet is not sent.
+- **What the storage sees.** Your account, your IP address, that the file is agora's (its name, the
+  message of its commits, the site that asks), its size, and when it changes: when you join, leave or
+  found a group, change your name in one, are admitted, make entry passwords, or a group's rules move.
+  It also sees each time you open agora, though not each time you come back to it. Someone who has both
+  the storage's log and a relay's can compare: a vote that reached the relay a minute after you alone
+  opened agora is likely yours. Where this matters, leave the sync off and use a backup file, made
+  under a passphrase and sent nowhere by agora.
+- **One setup code, one app.** localkeep's setup code can be shared by several apps. Do not share this
+  one: another app would keep the same storage token and key on the device outside agora's lock.
+- **An older file put back brings back what it held.** Whoever can write to the storage cannot read or
+  forge the file, but can restore an earlier one: your devices then find again, without being told,
+  the groups you have left since. Leave them again. A group a device still has is not lost by it.
+- **On the device**, what localkeep keeps (the storage, its token, safety copies of the groups a sync
+  replaced) is sealed under a key held in the profile. For a folder of the device, its name and the
+  browser's handle to it are not: only the browser can store them.
+- **One member on two devices still has one vote**: both make the same key image. A group left on one
+  device is left on the others at their next sync.
 - **Device compromise.** Malware on a device, or someone with an unlocked device, can vote as
   its owner.
 - **Signatures are not post-quantum.** Confidentiality is (see above), but the ring signatures

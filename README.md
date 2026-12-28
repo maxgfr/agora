@@ -51,6 +51,11 @@ or the organizer sees who voted what. agora keeps both properties at once:
   requests are boxed with pqbox's `pqbox-max` suite (ML-KEM-1024 + ECDH P-384 hybrid KEM, sealed
   boxes with HKDF-SHA-256 + XChaCha20-Poly1305), and events are encrypted with pqbox's AEAD, so
   traffic recorded today stays closed to a future quantum computer.
+- **Backup and sync, if you ask for it** (Settings), with
+  [localkeep](https://github.com/maxgfr/localkeep): your groups and your keys to them, sealed on
+  the device by pqbox, go to a storage of your own (a private GitHub, GitLab or Codeberg
+  repository, S3, WebDAV, a folder) or to a file under a passphrase. On a second device you are
+  the same member, with one vote. Nothing of it runs or is sent before you set it up.
 - **Installable PWA**, works offline once loaded, English and French, optional **passphrase lock**
   of the device's keys (pqbox: Argon2id + XChaCha20-Poly1305), strict CSP, Trusted Types, no telemetry.
 
@@ -75,6 +80,7 @@ agora is honest about what it does not do (details in [SECURITY.md](SECURITY.md)
 - It is **not coercion-resistant**: someone can prove how they voted by revealing their key.
 - **Relays see IP addresses and timing**, though never content or who is who.
 - Results are computed from the events a device has received.
+- **Keys that are lost are lost**, unless you set up a backup: nobody can give them back to you.
 - Groups are capped at **256 members** (a vote over the whole group is then about 8 KiB and is
   checked in about 130 ms, in a worker).
 - **Signatures are not post-quantum**: the ring signatures, blind tickets and Nostr signatures

@@ -25,6 +25,9 @@ export const CSP = [
   "connect-src 'self' wss:",
   "img-src 'self' blob: data:",
   "worker-src 'self'",
+  // localkeep.html, a hidden frame: once the user sets a storage of their own up, it sends the sealed
+  // file there, under its own policy. The app's page still cannot.
+  "frame-src 'self'",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -157,6 +160,8 @@ export async function build(opts: BuildOptions = {}): Promise<BuildResult> {
 
   // 3. Static files (manifest, icons).
   await cp(join(ROOT, "public"), outdir, { recursive: true });
+  for (const f of ["localkeep.html", "localkeep-courier.js"])
+    await cp(join(ROOT, "node_modules/localkeep/dist", f), join(outdir, f));
 
   // 4. Harden the page.
   const htmlPath = join(outdir, "index.html");

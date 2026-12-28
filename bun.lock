@@ -9,7 +9,8 @@
         "@noble/hashes": "2.5.1",
         "@preact/signals": "2.12.0",
         "jsqr": "1.4.0",
-        "pqbox": "^1.4.2",
+        "localkeep": "1.3.0",
+        "pqbox": "^1.4.4",
         "preact": "11.3.0",
         "uqr": "0.1.3",
       },
@@ -104,11 +105,13 @@
 
     "jsqr": ["jsqr@1.4.0", "", {}, "sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A=="],
 
+    "localkeep": ["localkeep@1.3.0", "", { "dependencies": { "pqbox": "^1.4.3" } }, "sha512-HJnYsyHYMV9NgkiLiM7Z1hN/BY5S0/krjP6B1hy4xE+WGxl+di9BSPmbGLX45hQitSQSZa0OENZJu6z4zKF4Og=="],
+
     "playwright": ["playwright@1.66.1", "", { "dependencies": { "playwright-core": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw=="],
 
     "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
-    "pqbox": ["pqbox@1.4.2", "", {}, "sha512-14XJnX4/gGuD7DWGVna84WeMLVg+dS4h4oC9LxilHTEfaaOSx7dXF+sHmVdtd0ieqpwg9SDj83OaLhbaGpDg5A=="],
+    "pqbox": ["pqbox@1.4.4", "", {}, "sha512-atuyvvzN8S5i/vkag9CRLj9ldHw3P+myaaAX6Xcjp47hQGrt27iGQ4AjddZt5HavVJmxJ9eR0MgkN4zmimbumA=="],
 
     "preact": ["preact@11.3.0", "", { "peerDependencies": { "preact-render-to-string": ">=6.7.0" }, "optionalPeers": ["preact-render-to-string"] }, "sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg=="],
 

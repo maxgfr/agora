@@ -3,12 +3,14 @@ import { useEffect, useState } from "preact/hooks";
 import { type GroupTab, go, groups, leaveGroup, session, sessionsVersion } from "../../app/state";
 import type { GroupSession } from "../../model/session";
 import { Link } from "../components/Link";
+import { later } from "../components/later";
 import { useAction } from "../components/useAction";
-import { Actions } from "../group/Actions";
 import { Admission } from "../group/Admission";
-import { Members } from "../group/Members";
 import { PollDetail, Polls } from "../group/Polls";
 import { t } from "../i18n";
+
+const Actions = later(() => import("../group/Actions").then((m) => m.Actions));
+const Members = later(() => import("../group/Members").then((m) => m.Members));
 
 const TABS: [GroupTab, Parameters<typeof t>[0]][] = [
   ["polls", "tabPolls"],

@@ -2,15 +2,17 @@ import type { JSX } from "preact";
 import { phase, route, saveError, scanOpen, takeOver } from "../app/state";
 import { Link } from "./components/Link";
 import { Logo } from "./components/Logo";
+import { later } from "./components/later";
 import { ScanSheet } from "./components/ScanSheet";
 import { lang, setLang, t } from "./i18n";
 import { applyUpdate, updateReady } from "./pwa";
-import { CreateGroup } from "./screens/CreateGroup";
 import { GroupScreen } from "./screens/Group";
 import { Home } from "./screens/Home";
 import { Join } from "./screens/Join";
 import { Locked } from "./screens/Locked";
-import { SettingsScreen } from "./screens/Settings";
+
+const SettingsScreen = later(() => import("./screens/Settings").then((m) => m.SettingsScreen));
+const CreateGroup = later(() => import("./screens/CreateGroup").then((m) => m.CreateGroup));
 
 function Screen(): JSX.Element {
   const r = route.value;

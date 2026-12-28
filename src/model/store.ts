@@ -8,14 +8,16 @@
 
 export interface Store {
   loadProfile(): Promise<Uint8Array | null>;
-  saveProfile(blob: Uint8Array): Promise<void>;
+  /** Rejects, with nothing written, if `may` says no by the time it can be. */
+  saveProfile(blob: Uint8Array, may?: () => boolean): Promise<void>;
   wires(group: string): Promise<string[]>;
   addWire(group: string, id: string, wire: string): Promise<void>;
   /** Verdicts written in `format` (./verify.ts); versions before the first `format` gave none. */
   verdicts(group: string, format?: number): Promise<[string, boolean][]>;
   setVerdict(group: string, id: string, ok: boolean, format?: number): Promise<void>;
   forget(group: string): Promise<void>;
-  wipe(): Promise<void>;
+  /** As for `saveProfile`. */
+  wipe(may?: () => boolean): Promise<void>;
 }
 
 export class MemoryStore implements Store {
@@ -110,6 +112,7 @@ export class IdbStore implements Store {
   private db: Promise<IDBDatabase> | null = null;
   private queue: { store: "wires" | "verdicts"; value: Record<string, unknown> }[] = [];
   private flushing: ReturnType<typeof setTimeout> | undefined;
+  private ended = false;
   /** Called when a write fails (the screen shows that storage failed). */
   onError?: (err: unknown) => void;
 
@@ -144,15 +147,14 @@ export class IdbStore implements Store {
   }
 
   /**
-   * Runs `fn` in a transaction, with a deadline; retries once on a connection found closed. With
-   * `undo`, what is reported as failed is called off: a slow write must not be made after all.
+   * Runs `fn` in a transaction, with a deadline; retries once on a connection found closed. What is
+   * reported as failed is called off: a slow write must not be made after all.
    */
   private async run<T>(
     stores: string | string[],
     mode: IDBTransactionMode,
     fn: (tx: IDBTransaction) => Promise<T>,
     what: string,
-    undo = false,
   ): Promise<T> {
     const attempt = async () => {
       let over = false;
@@ -167,9 +169,9 @@ export class IdbStore implements Store {
       try {
         return await withTimeout(work(), IDB_TIMEOUT_MS, what);
       } catch (err) {
-        over = undo;
+        over = true;
         try {
-          if (undo) tx?.abort();
+          tx?.abort();
         } catch {
           // it had ended already
         }
@@ -186,6 +188,7 @@ export class IdbStore implements Store {
   }
 
   private enqueue(store: "wires" | "verdicts", value: Record<string, unknown>): void {
+    if (this.ended) return;
     this.queue.push({ store, value });
     this.flushing ??= setTimeout(() => void this.flush(), FLUSH_MS);
   }
@@ -194,23 +197,33 @@ export class IdbStore implements Store {
   async flush(): Promise<void> {
     clearTimeout(this.flushing);
     this.flushing = undefined;
-    const batch = this.queue;
-    this.queue = [];
-    if (batch.length === 0) return;
+    // In the queue until it is written: relays are not asked again for what this device was sent.
+    const batch = new Set(this.queue);
+    if (batch.size === 0) return;
     try {
-      await this.run(
-        ["wires", "verdicts"],
+      const written = await this.run(
+        ["profile", "wires", "verdicts"],
         "readwrite",
         async (tx) => {
+          // No profile: not saved yet, or erased from another tab, and nothing of it comes back.
+          if (!(await req(tx.objectStore("profile").get("me")))) return false;
           for (const w of batch) tx.objectStore(w.store).put(w.value);
+          return true;
         },
         "write",
       );
+      if (written) this.queue = this.queue.filter((w) => !batch.has(w));
     } catch (err) {
-      // Kept for the next write: relays are not asked again for what this device was sent.
-      this.queue = [...batch, ...this.queue];
       this.onError?.(err);
     }
+  }
+
+  /** Another tab goes on from here, and may erase it: what is queued is written now or never. */
+  async end(write = true): Promise<void> {
+    this.ended = true;
+    if (write) await this.flush();
+    this.queue = [];
+    clearTimeout(this.flushing);
   }
 
   async loadProfile() {
@@ -222,25 +235,28 @@ export class IdbStore implements Store {
     );
     return v instanceof Uint8Array ? v : null;
   }
-  async saveProfile(blob: Uint8Array) {
+  async saveProfile(blob: Uint8Array, may = () => true) {
     await this.run(
       "profile",
       "readwrite",
       async (tx) => {
-        tx.objectStore("profile").put(blob, "me");
+        if (may()) await req(tx.objectStore("profile").put(blob, "me"));
+        // Once more before it is kept.
+        if (!may()) throw new Error("save: called off");
       },
       "save",
-      true,
     );
   }
   async wires(g: string) {
+    // With what is not written yet: a session that starts now has it all the same.
+    const queued = this.queue.filter((w) => w.store === "wires" && w.value.g === g);
     const rows = await this.run(
       "wires",
       "readonly",
       (tx) => req(tx.objectStore("wires").index("g").getAll(g)),
       "events",
     );
-    return (rows as { wire: string }[]).map((r) => r.wire);
+    return [...rows, ...queued.map((w) => w.value)].map((r) => (r as { wire: string }).wire);
   }
   async addWire(g: string, id: string, wire: string) {
     this.enqueue("wires", { g, id, wire });
@@ -275,12 +291,19 @@ export class IdbStore implements Store {
       "forget",
     );
   }
-  async wipe() {
-    this.queue = [];
-    clearTimeout(this.flushing);
-    const db = await this.db?.catch(() => null);
-    db?.close();
-    this.db = null;
-    await withTimeout(req(indexedDB.deleteDatabase(DB)), IDB_TIMEOUT_MS, "wipe");
+  /** Rejects, with everything still there, if the browser would not erase it. Nothing is written after. */
+  async wipe(may = () => true) {
+    // Emptied, not deleted: that could come late, after another tab started afresh.
+    const all = ["profile", "wires", "verdicts"];
+    await this.run(
+      all,
+      "readwrite",
+      async (tx) => {
+        if (!may()) throw new Error("wipe: called off");
+        for (const name of all) tx.objectStore(name).clear();
+      },
+      "wipe",
+    );
+    await this.end(false);
   }
 }

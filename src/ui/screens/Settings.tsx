@@ -1,4 +1,5 @@
 import type { JSX } from "preact";
+import { lazy, Suspense } from "preact/compat";
 import { useState } from "preact/hooks";
 import { blocks, diag, report } from "../../app/diag";
 import { badAddress, DEFAULT_SETTINGS, saveSettings, settings } from "../../app/settings";
@@ -9,10 +10,23 @@ import {
   session,
   sessionsVersion,
   setPassphrase,
-  wipeAll,
 } from "../../app/state";
 import { Link } from "../components/Link";
+import { Wipe } from "../components/Wipe";
 import { lang, setLang, t } from "../i18n";
+
+const failed = () => (
+  <p class="error" role="alert">
+    {t("keepFailed")}
+  </p>
+);
+const Backup = lazy(() =>
+  import("../components/Backup").then(
+    (m) => ({ default: m.Backup }),
+    // The rest of the settings stays.
+    () => ({ default: failed }),
+  ),
+);
 
 const lines = (s: string) =>
   s
@@ -178,6 +192,9 @@ export function SettingsScreen(): JSX.Element {
         <p class="hint">{t("lockHint")}</p>
         <Lock />
       </section>
+      <Suspense fallback={null}>
+        <Backup />
+      </Suspense>
       <form
         class="card stack"
         onSubmit={(e) => {
@@ -301,15 +318,7 @@ export function SettingsScreen(): JSX.Element {
       </form>
       <Diagnostics />
       <div class="danger-zone">
-        <button
-          type="button"
-          class="btn btn-danger"
-          onClick={() => {
-            if (confirm(t("wipeConfirm"))) void wipeAll();
-          }}
-        >
-          {t("wipe")}
-        </button>
+        <Wipe />
       </div>
     </div>
   );

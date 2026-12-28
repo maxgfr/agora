@@ -130,8 +130,8 @@ sw.addEventListener("fetch", (e) => {
       // Opening a cache creates it: once a tampered one is dropped, stay on the network.
       if (!(await caches.has(CACHE))) return fetch(req);
       const cache = await caches.open(CACHE);
-      // Navigations (any #link fragment, any query) get the app shell.
-      if (req.mode === "navigate") {
+      // Navigations (any #link fragment, any query) get the app shell, but for the frame of ./app/sync.ts.
+      if (req.mode === "navigate" && !url.pathname.endsWith("/localkeep.html")) {
         const shell = await verified(cache, new URL("./", sw.location.href).href);
         if (shell) return shell;
       }

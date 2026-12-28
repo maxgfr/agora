@@ -4,10 +4,13 @@ import { MemoryBus } from "../../test/memory-transport";
 import { serveApp } from "../../test/serve";
 import { schnorrSign } from "../crypto/ristretto";
 import { boxSeal } from "../crypto/seal";
+import { randomBytes, toB64u } from "../lib/bytes";
 import type { SignalConfig } from "../signal/mux";
 import { createRequest } from "./author";
 import { inviteFragment, parseInvite } from "./codes";
 import { DOMAIN, type RequestEvent, requestContext, signedMessage } from "./events";
+import { keptOf } from "./kept";
+import { withOwn } from "./kept-merge";
 import { foundGroup, type GroupRecord, GroupSession, joinRecord, type NetOptions } from "./session";
 import { MemoryStore } from "./store";
 import { inlineRingCheck } from "./verify";
@@ -419,6 +422,283 @@ test("joining now (skipping the delay) keeps the password's proof", async () => 
   expect(b.s.record.pendingAdmit).toBeUndefined();
   for (const d of [a, b]) d.s.close();
 }, 20_000);
+
+test("an admission of another device of ours is left to it, then dropped once we are in", async () => {
+  const { record, genesis } = foundGroup({
+    name: "Two",
+    about: "",
+    vouches: 0,
+    organizer: true,
+    memberName: "Ada",
+  });
+  const a = device(record);
+  await a.s.start();
+  await a.s.publish(genesis);
+  const [password] = await a.s.createPasswords(1);
+  const joined = joinRecord({
+    secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+    genesisId: record.genesisId,
+  });
+  const phone = device(joined);
+  await phone.s.start();
+  await until(() => (phone.s.view.value?.passBatches.length ?? 0) === 1);
+  await phone.s.usePassword(password as string, 1500);
+  // As it comes to a laptop of the same member: due at the same time, it waits.
+  const laptop = device({ ...phone.s.record, admitAfter: Date.now() + 4000 });
+  let published = 0;
+  const publish = laptop.s.publish.bind(laptop.s);
+  laptop.s.publish = async (ev) => {
+    if (ev.t === "admit") published++;
+    return publish(ev);
+  };
+  await laptop.s.start();
+  await until(() => !!laptop.s.view.value?.me);
+  await until(() => !laptop.s.record.pendingAdmit);
+  expect(laptop.s.record.admitAfter).toBeUndefined();
+  expect(published).toBe(0);
+  for (const d of [a, phone, laptop]) d.s.close();
+}, 20_000);
+
+test("restored from an old backup: an admission is not made twice", async () => {
+  const { record, genesis } = foundGroup({
+    name: "Late",
+    about: "",
+    vouches: 1,
+    organizer: true,
+    memberName: "Ada",
+  });
+  const a = device(record);
+  await a.s.start();
+  await a.s.publish(genesis);
+  const [password] = await a.s.createPasswords(1);
+  const inv = {
+    secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+    genesisId: record.genesisId,
+  };
+  const phone = device(joinRecord(inv));
+  await phone.s.start();
+  await until(() => (phone.s.view.value?.passBatches.length ?? 0) === 1);
+  await phone.s.usePassword(password as string, 60_000);
+  const { event } = phone.s.record.pendingAdmit as { event: string };
+  const backup = { ...phone.s.record, pendingAdmit: { at: 1, event }, admitAfter: 1 };
+  const bob = device(joinRecord(inv, "Bob"));
+  await bob.s.start();
+  await until(() => bob.s.view.value?.genesis?.name === "Late");
+  const asked = { ...bob.s.record, admitAfter: 1 };
+  await a.s.vouch(bob.s.me.card);
+  await until(() => !!bob.s.view.value?.me);
+  await phone.s.admitNow();
+  await until(() => !!phone.s.view.value?.me);
+  // The time to wait is long over, and what the relay has comes only after the start.
+  for (const from of [backup, asked]) {
+    const again = device(from);
+    let admissions = 0;
+    const publish = again.s.publish.bind(again.s);
+    again.s.publish = async (ev) => {
+      if (ev.t === "admit") admissions++;
+      return publish(ev);
+    };
+    await again.s.start();
+    await until(() => !!again.s.view.value?.me);
+    await until(() => !again.s.record.pendingAdmit);
+    expect(admissions).toBe(0);
+    again.s.close();
+  }
+  for (const d of [a, phone, bob]) d.s.close();
+}, 30_000);
+
+test("restored, and never published: it goes out once the relays' history is in", async () => {
+  const { record, genesis } = foundGroup({
+    name: "Due",
+    about: "",
+    vouches: 0,
+    organizer: true,
+    memberName: "Ada",
+  });
+  const a = device(record);
+  await a.s.start();
+  await a.s.publish(genesis);
+  const [password] = await a.s.createPasswords(1);
+  const phone = device(
+    joinRecord({
+      secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+      genesisId: record.genesisId,
+    }),
+  );
+  await phone.s.start();
+  await until(() => (phone.s.view.value?.passBatches.length ?? 0) === 1);
+  await phone.s.usePassword(password as string, 60_000);
+  phone.s.close();
+  const pendingAdmit = { at: 1, event: phone.s.record.pendingAdmit?.event as string };
+  const again = device({ ...phone.s.record, pendingAdmit, admitAfter: 1 });
+  await again.s.start();
+  await until(() => (again.s.view.value?.passBatches.length ?? 0) === 1);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(again.s.view.value?.me).toBeFalsy();
+  // As after a minute online.
+  const inside = again.s as unknown as { updateRecord(p: object): void; schedule(): void };
+  inside.updateRecord({ syncedAt: 1 });
+  inside.schedule();
+  await until(() => !!again.s.view.value?.me);
+  for (const d of [a, again]) d.s.close();
+}, 20_000);
+
+test("closed while it reads what is stored, a session does nothing after", async () => {
+  const { record } = foundGroup({
+    name: "Shut",
+    about: "",
+    vouches: 0,
+    organizer: true,
+    memberName: "Ada",
+  });
+  const store = new MemoryStore();
+  let read = () => {};
+  store.wires = () => new Promise((resolve) => (read = () => resolve([])));
+  const s = new GroupSession(
+    { ...record, pendingAdmit: { at: 1, event: "{}" } },
+    store,
+    { signal: relayOnly, iceServers: [], rtc: FakePC, offline: true },
+    { onRecord: () => {} },
+  );
+  let tried = 0;
+  (s as unknown as { publishPending: () => void }).publishPending = () => tried++;
+  const starting = s.start();
+  await new Promise((r) => setTimeout(r, 10));
+  s.close();
+  read();
+  await starting;
+  await new Promise((r) => setTimeout(r, 30));
+  expect(tried).toBe(0);
+}, 10_000);
+
+test("enough vouches read before the rest is: no admission is made on them", async () => {
+  const { record, genesis } = foundGroup({
+    name: "Replay",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "Ada",
+  });
+  const a = device(record);
+  await a.s.start();
+  await a.s.publish(genesis);
+  const bob = device(
+    joinRecord(
+      {
+        secret: Uint8Array.from(Buffer.from(record.secret, "base64url")),
+        genesisId: record.genesisId,
+      },
+      "Bob",
+    ),
+  );
+  await bob.s.start();
+  await until(() => bob.s.view.value?.genesis?.name === "Replay");
+  await a.s.vouch(bob.s.me.card);
+  await until(() => !!bob.s.view.value?.me);
+  await new Promise((r) => setTimeout(r, 300));
+  for (const d of [a, bob]) d.s.close();
+  const all = await bob.store.wires(record.id);
+  for (const end of ["read", "closed"]) {
+    const s = new GroupSession(
+      bob.s.record,
+      new MemoryStore(),
+      { signal: relayOnly, iceServers: [], rtc: FakePC, offline: true },
+      { onRecord: () => {} },
+    );
+    let admissions = 0;
+    s.publish = async (ev) => {
+      if (ev.t === "admit") admissions++;
+      return "";
+    };
+    // The storage gives them one by one, the admission last.
+    const inside = s as unknown as { tryOpen(wire: string): boolean; events: Map<string, object> };
+    const admission: string[] = [];
+    for (const wire of all) {
+      await s.ingest(wire, false);
+      const [id, ev] = [...inside.events].at(-1) ?? [];
+      if (id && (ev as { t: string; by?: string }).t === "admit") {
+        inside.events.delete(id);
+        admission.push(wire);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(admission.length).toBe(1);
+    expect(s.vouches.value.length).toBe(1);
+    if (end === "closed") s.close();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(admissions).toBe(0);
+    s.close();
+  }
+}, 20_000);
+
+test("a device online for a moment only is not up to date a minute later", async () => {
+  const own = serveApp({ port: 0, dir: "/nonexistent" });
+  const { record } = foundGroup({
+    name: "Tunnel",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "Ada",
+  });
+  const d = device(record, {
+    signal: {
+      nostr: { enabled: true, relays: [`ws://localhost:${own.port}/relay`] },
+      torrent: { enabled: false, trackers: [] },
+    },
+  });
+  await d.s.start();
+  const inside = d.s as unknown as { syncTimer?: unknown };
+  await until(() => !!inside.syncTimer);
+  await own.stop();
+  await until(() => !inside.syncTimer);
+  d.s.close();
+}, 20_000);
+
+test("a vote its member never got out is not told to peers by the one who takes the place", async () => {
+  const { record, genesis } = foundGroup({
+    name: "Swap",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "Ada",
+  });
+  // No relay answers: the vote waits.
+  const down: SignalConfig = {
+    nostr: { enabled: true, relays: ["ws://localhost:1/none"] },
+    torrent: { enabled: false, trackers: [] },
+  };
+  const ada = device(record, { signal: down });
+  await ada.s.start();
+  await ada.s.publish(genesis);
+  const poll = await ada.s.createPoll({
+    q: "Paint?",
+    options: ["yes", "no"],
+    multi: false,
+    closes: Date.now() + 3_600_000,
+  });
+  await ada.s.vote(poll, [0]);
+  ada.s.close();
+  const unsent = ada.s.record.unsent ?? [];
+  expect(unsent.length).toBeGreaterThan(1);
+  // The same group, as another member of it (a conflict settled for the other device's).
+  const other = { ...keptOf(ada.s.record), seed: toB64u(randomBytes(32)) };
+  const next = new GroupSession(
+    withOwn(other, ada.s.record),
+    ada.store,
+    { signal: down, iceServers: [], rtc: FakePC, offline: true },
+    { onRecord: () => {} },
+  );
+  await next.start();
+  expect(next.view.value?.genesis?.name).toBe("Swap");
+  const { wires } = next as unknown as { wires: Map<string, string> }; // what peers are offered
+  expect(unsent.filter((id) => wires.has(id))).toEqual([]);
+  expect(next.view.value?.polls.length).toBe(0);
+  // Had they gone out after all, the network brings them back.
+  for (const wire of await ada.store.wires(record.id)) await next.ingest(wire, true);
+  expect(unsent.filter((id) => wires.has(id))).toEqual(unsent);
+  expect(next.record.dropped).toEqual([]); // and they are still there after a restart
+  next.close();
+}, 10_000);
 
 /** Bob is let in by Ada; then what each did goes to the other by hand (no network). */
 async function pair(rules: 1 | 2, vouches = 1) {

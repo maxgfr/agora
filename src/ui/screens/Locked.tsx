@@ -1,6 +1,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import { unlock, wipeAll } from "../../app/state";
+import { unlock } from "../../app/state";
+import { Wipe } from "../components/Wipe";
 import { t } from "../i18n";
 
 export function Locked(): JSX.Element {
@@ -44,15 +45,7 @@ export function Locked(): JSX.Element {
         <summary>{t("forgotPassphrase")}</summary>
         <div class="stack">
           <p class="hint">{t("forgotPassphraseHint")}</p>
-          <button
-            type="button"
-            class="btn btn-danger"
-            onClick={() => {
-              if (confirm(t("wipeConfirm"))) void wipeAll();
-            }}
-          >
-            {t("wipe")}
-          </button>
+          <Wipe />
         </div>
       </details>
     </form>
