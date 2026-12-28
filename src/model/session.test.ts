@@ -654,6 +654,40 @@ test("a device online for a moment only is not up to date a minute later", async
   d.s.close();
 }, 20_000);
 
+test("an anonymous event is stored only once the device knows not to tell peers", async () => {
+  const { record, genesis } = foundGroup({
+    name: "Full",
+    about: "",
+    vouches: 1,
+    organizer: false,
+    memberName: "Ada",
+  });
+  let answer: Promise<boolean> | undefined;
+  const store = new MemoryStore();
+  const s = new GroupSession(
+    record,
+    store,
+    { signal: relayOnly, iceServers: [], rtc: FakePC },
+    { onRecord: () => answer },
+  );
+  await s.start();
+  await s.publish(genesis);
+  const poll = {
+    q: "Paint?",
+    options: ["yes", "no"],
+    multi: false,
+    closes: Date.now() + 3_600_000,
+  };
+  answer = Promise.resolve(true);
+  await s.createPoll(poll);
+  const before = (await store.wires(record.id)).length;
+  answer = Promise.resolve(false); // the browser refuses to save the record
+  await s.createPoll({ ...poll, q: "Again?" });
+  expect(s.view.value?.polls.length).toBe(2);
+  expect((await store.wires(record.id)).length).toBe(before);
+  s.close();
+}, 10_000);
+
 test("a vote its member never got out is not told to peers by the one who takes the place", async () => {
   const { record, genesis } = foundGroup({
     name: "Swap",

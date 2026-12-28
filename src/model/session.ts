@@ -137,8 +137,8 @@ export interface NetOptions {
 }
 
 export interface SessionHooks {
-  /** The record changed (and must be saved). */
-  onRecord(rec: GroupRecord): void;
+  /** The record changed, and must be saved: false, perhaps later, if it was not. */
+  onRecord(rec: GroupRecord): unknown;
 }
 
 /** An older group on its way to the second rules. */
@@ -321,12 +321,16 @@ export class GroupSession {
     this.swarm?.close();
   }
 
-  private updateRecord(patch: { [K in keyof GroupRecord]?: GroupRecord[K] | undefined }): void {
+  private updateRecord(
+    patch: {
+      [K in keyof GroupRecord]?: GroupRecord[K] | undefined;
+    },
+  ): unknown {
     const next = { ...this.record, ...patch } as Record<string, unknown>;
     for (const [k, v] of Object.entries(patch)) if (v === undefined) delete next[k];
     this.record = next as unknown as GroupRecord;
     this.recordRev.value++;
-    this.hooks.onRecord(this.record);
+    return this.hooks.onRecord(this.record);
   }
 
   // -------------------------------------------------------------------------
@@ -828,20 +832,26 @@ export class GroupSession {
     // to peers by ourselves would let whoever can cut us off from relays see whose votes these are.
     // The member is told, and can choose to (see `sendToPeers`).
     const hide = ANONYMOUS.has(ev.t) && this.nostr !== null;
+    let saved: unknown;
     if (hide) {
       this.held.add(id);
-      this.updateRecord({ unsent: [...(this.record.unsent ?? []), id] });
+      saved = this.updateRecord({ unsent: [...(this.record.unsent ?? []), id] });
       this.count();
     } else if (this.nostr) {
       this.updateRecord({ unsentNamed: [...(this.record.unsentNamed ?? []), id] });
       this.sentAt.set(id, Date.now());
     }
-    await this.ingest(wire, false);
-    // Out first, then kept: neither the network nor the storage waits on the other.
+    // Out and kept at once: neither the network nor the storage waits on the other.
     this.nostr?.send(this.g.topic, wire);
     if (!hide) this.swarm?.broadcast(wire);
-    this.persist(id, wire);
-    // Shown now; other people's events still being checked are folded in as they pass.
+    // An anonymous one is never kept without the word that peers must not have it.
+    const kept = Promise.resolve(saved).then<unknown>(
+      (ok) => ok !== false && this.persist(id, wire, true),
+    );
+    // Shown once it is kept, so that what is seen survives the page; a storage that hangs is not waited for.
+    await Promise.race([kept, new Promise((r) => setTimeout(r, 1000))]);
+    await this.ingest(wire, false);
+    // Other people's events still being checked are folded in as they pass.
     this.show(this.verifier.valid(this.events));
     this.schedule();
     return evId;
@@ -953,8 +963,8 @@ export class GroupSession {
     return this.show(this.verifier.valid(this.events));
   }
 
-  private persist(id: string, wire: string): void {
-    this.store.addWire(this.record.id, id, wire).catch(() => {
+  private persist(id: string, wire: string, ours = false): Promise<void> {
+    return this.store.addWire(this.record.id, id, wire, ours).catch(() => {
       this.storageFailed.value = true;
     });
   }

@@ -268,6 +268,7 @@ test("a group joined twice at once, or while a sync brings it, is one member", a
   };
   try {
     const joining = state.joinGroup(invite, "Ada");
+    while (!calls) await Bun.sleep(1);
     expect(await applyKept(new Map([[far.id, kept(far)]]), new Map())).toBe(true);
     go();
     expect(await joining).toBe(far.id);
@@ -301,6 +302,36 @@ test("what changed while a sync made room for a group is saved before it is refu
   } finally {
     MemoryStore.prototype.forget = forget;
   }
+});
+
+test("a group whose save is refused leaves nothing, whatever else was being saved", async () => {
+  const far = make("Far");
+  const invite = { secret: fromB64u(far.secret), genesisId: far.genesisId };
+  const refused = async (work: () => Promise<unknown>) => {
+    const go = holdSaves();
+    void state.save(); // an earlier change, on a slow storage
+    const working = work();
+    await Bun.sleep(5);
+    let reject = () => {};
+    let asked = false;
+    onSave = () => {
+      asked = true;
+      return new Promise((_, no) => {
+        reject = () => no(new Error("full"));
+      });
+    };
+    go();
+    while (!asked) await Bun.sleep(1);
+    await state.restartSessions(); // back online meanwhile
+    onSave = () => {};
+    reject();
+    await expect(working).rejects.toThrow("full");
+    expect(names(groups.value)).toEqual(["One", "Two"]);
+    expect(names(disk)).toEqual(["One", "Two"]);
+    expect([...state.sessions.keys()].sort()).toEqual([one.id, two.id].sort());
+  };
+  await refused(() => state.joinGroup(invite, "Ada"));
+  await refused(() => state.leaveGroup(one.id));
 });
 
 test("a group is never on the device without its first event", async () => {

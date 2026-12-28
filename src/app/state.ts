@@ -432,7 +432,7 @@ export function startSession(rec: GroupRecord): Promise<GroupSession> {
     {
       onRecord: (r) => {
         const current = sessions.get(rec.id);
-        if (current ? current === s : !replacing.has(rec.id)) updateRecord(r);
+        if (current ? current === s : !replacing.has(rec.id)) return updateRecord(r);
       },
     },
   );
@@ -441,10 +441,10 @@ export function startSession(rec: GroupRecord): Promise<GroupSession> {
   return s.start().then(() => s);
 }
 
-function updateRecord(rec: GroupRecord): void {
-  if (!groups.value.some((g) => g.id === rec.id)) return;
+async function updateRecord(rec: GroupRecord): Promise<boolean> {
+  if (!groups.value.some((g) => g.id === rec.id)) return false;
   groups.value = groups.value.map((g) => (g.id === rec.id ? rec : g));
-  void save().catch(() => {});
+  return save().catch(() => false);
 }
 
 let saving: Promise<unknown> = Promise.resolve();
@@ -546,7 +546,10 @@ async function addGroup(record: GroupRecord): Promise<void> {
   groups.value = [...groups.value, record];
   await saved(() => {
     groups.value = groups.value.filter((g) => g.id !== record.id);
+    sessions.get(record.id)?.close(); // started by a reconnection
+    sessions.delete(record.id);
   });
+  await written();
   if (!holding()) throw notOpen(); // saved, and another tab goes on from it
   // The keys exist nowhere else: ask the browser not to clear them when it is short of space.
   void navigator.storage?.persist?.().catch(() => {});
@@ -564,6 +567,7 @@ export async function createGroup(opts: {
     ...(opts.memberName ? { memberName: opts.memberName } : {}),
   });
   const first = await withGenesis(record, genesis, store);
+  await settled(); // a save under way would take it along, even if its own is refused
   await addGroup(first);
   await startSession(first);
   return record.id;
@@ -573,7 +577,9 @@ export async function joinGroup(invite: Invitation, memberName: string): Promise
   const find = () => groups.value.find((g) => g.genesisId === invite.genesisId);
   const record = joinRecord(invite, memberName || undefined);
   // What is left of a former stay in it, if it could not be removed then, is not this member's.
+  await settled();
   if (!find()) await store.forget(record.id);
+  await settled();
   const existing = find(); // joined twice, or brought by a sync meanwhile
   if (existing) {
     pendingInvite = null;
@@ -587,6 +593,7 @@ export async function joinGroup(invite: Invitation, memberName: string): Promise
 }
 
 export async function leaveGroup(id: string): Promise<void> {
+  await settled();
   sessions.get(id)?.close();
   sessions.delete(id);
   sessionsVersion.value++;

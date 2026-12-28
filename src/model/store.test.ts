@@ -108,7 +108,7 @@ test("the last word is asked for once the write can be made, and before it is ke
   expect(puts).toEqual([blob]);
 });
 
-test("without a profile no event is written: they wait for it, or go with the tab", async () => {
+test("a tab that lost its place writes its last events, unless all was erased since", async () => {
   const store = new IdbStore();
   const written: string[] = [];
   let there: unknown;
@@ -125,9 +125,6 @@ test("without a profile no event is written: they wait for it, or go with the ta
     });
   // A group's first event, before the group is saved.
   await store.addWire("g", "first", "…");
-  await store.flush();
-  expect(written).toEqual([]);
-  there = new Uint8Array([1]);
   await store.flush();
   expect(written.splice(0)).toEqual(["first"]);
   // Another tab took over, and erased it all.

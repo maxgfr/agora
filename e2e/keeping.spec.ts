@@ -3,7 +3,7 @@
  * another tab, a refused save), and the forms say what happened instead of doing something else.
  */
 import { expect, type Page, test } from "@playwright/test";
-import { BASE, close, found, open, type Person, person, tab, text } from "./helpers";
+import { BASE, close, found, HOST, open, type Person, person, tab, text } from "./helpers";
 
 /** What the app hears when a phone gets its connection back. */
 async function online(page: Page): Promise<void> {
@@ -489,5 +489,28 @@ test("a group is not made with a name of spaces", async ({ browser }) => {
   await ada.page.getByLabel("Group name").fill(" Club ");
   await ada.page.getByRole("button", { name: "Create the group" }).click();
   await expect(ada.page.getByTestId("group-name")).toHaveText("Club");
+  await close(ada);
+});
+
+test("what was just made is there after a reload, with no relay to give it back", async ({
+  browser,
+}) => {
+  const ada = await person(browser, "ada", { relays: [`ws://${HOST}/nowhere`] });
+  await open(ada);
+  for (const name of ["Club", "Choir", "Crew"]) {
+    if (name !== "Club") await ada.page.getByRole("link", { name: "← Back" }).click();
+    await found(ada, name);
+    await ada.page.reload();
+    await expect(ada.page.getByTestId("group-name")).toHaveText(name);
+    await tab(ada, "Polls");
+    await ada.page.getByRole("button", { name: "+ New poll" }).click();
+    await ada.page.getByTestId("poll-q").fill(`Where for ${name}?`);
+    await ada.page.getByTestId("poll-option-0").fill("Here");
+    await ada.page.getByTestId("poll-option-1").fill("There");
+    await ada.page.getByRole("button", { name: "Publish" }).click();
+    await expect(ada.page.getByTestId("polls").getByText(`Where for ${name}?`)).toBeVisible();
+    await ada.page.reload();
+    await expect(ada.page.getByTestId("polls").getByText(`Where for ${name}?`)).toBeVisible();
+  }
   await close(ada);
 });

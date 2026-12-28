@@ -84,9 +84,11 @@ test("device lock: wrong passphrase refused, right one opens, lock removed", asy
   await expect(groups).toContainText("Locked club");
   // Removed for good once the settings say so.
   await ada.page.getByRole("link", { name: "Settings" }).click();
-  if (await ada.page.getByRole("button", { name: "Remove the lock" }).isVisible())
-    await ada.page.getByRole("button", { name: "Remove the lock" }).click();
-  await expect(ada.page.getByRole("button", { name: "Lock", exact: true })).toBeVisible();
+  const remove = ada.page.getByRole("button", { name: "Remove the lock" });
+  const removed = ada.page.getByRole("button", { name: "Lock", exact: true });
+  await expect(remove.or(removed)).toBeVisible();
+  if (await remove.isVisible()) await remove.click();
+  await expect(removed).toBeVisible();
   await open(ada);
   await expect(ada.page.getByTestId("groups")).toContainText("Locked club");
   await close(ada);

@@ -11,7 +11,8 @@ export interface Store {
   /** Rejects, with nothing written, if `may` says no by the time it can be. */
   saveProfile(blob: Uint8Array, may?: () => boolean): Promise<void>;
   wires(group: string): Promise<string[]>;
-  addWire(group: string, id: string, wire: string): Promise<void>;
+  /** `now`: what was made here, which nobody else has yet, is not grouped with later writes. */
+  addWire(group: string, id: string, wire: string, now?: boolean): Promise<void>;
   /** Verdicts written in `format` (./verify.ts); versions before the first `format` gave none. */
   verdicts(group: string, format?: number): Promise<[string, boolean][]>;
   setVerdict(group: string, id: string, ok: boolean, format?: number): Promise<void>;
@@ -201,18 +202,19 @@ export class IdbStore implements Store {
     const batch = new Set(this.queue);
     if (batch.size === 0) return;
     try {
-      const written = await this.run(
+      await this.run(
         ["profile", "wires", "verdicts"],
         "readwrite",
         async (tx) => {
-          // No profile: not saved yet, or erased from another tab, and nothing of it comes back.
-          if (!(await req(tx.objectStore("profile").get("me")))) return false;
+          // Erased from the tab that took over: nothing of it comes back.
+          if (this.ended && !(await req(tx.objectStore("profile").get("me")))) return;
           for (const w of batch) tx.objectStore(w.store).put(w.value);
-          return true;
+          // Now: the page may be going away, and would take an open transaction with it.
+          tx.commit?.();
         },
         "write",
       );
-      if (written) this.queue = this.queue.filter((w) => !batch.has(w));
+      this.queue = this.queue.filter((w) => !batch.has(w));
     } catch (err) {
       this.onError?.(err);
     }
@@ -258,8 +260,9 @@ export class IdbStore implements Store {
     );
     return [...rows, ...queued.map((w) => w.value)].map((r) => (r as { wire: string }).wire);
   }
-  async addWire(g: string, id: string, wire: string) {
+  async addWire(g: string, id: string, wire: string, now = false) {
     this.enqueue("wires", { g, id, wire });
+    if (now) await this.flush();
   }
   async verdicts(g: string, format?: number) {
     const rows = await this.run(
